@@ -155,7 +155,33 @@ static void euro(const uint8_t *police, int x, int y, uint16_t couleur) {   // u
   g->fillRect(bx, cy - h / 6 - ep / 2, bw, ep, couleur);
   g->fillRect(bx, cy + h / 6 - ep / 2 + 1, bw - 2, ep, couleur);
 }
+#ifdef SIM_VERIF   // simulateur seulement : signale un texte coupé par le bord rond de l'écran
+bool simJournal = false;
+static int largeur(const uint8_t *police, const String &s);
+static int hauteurChiffre(const uint8_t *police);
+static void verifTexte(const uint8_t *police, const String &s, int x, int y) {
+  int w = largeur(police, s), h = hauteurChiffre(police);
+  int dedans = 0, total = 0;
+  for (int cx : {x, x + w}) for (int cy : {y - h, y}) { total++; float dx = cx - 233, dy = cy - 233; if (dx * dx + dy * dy <= 232.f * 232.f) dedans++; }
+  if (simJournal && dedans > 0 && dedans < total && y - h < 395) fprintf(stderr, "  COUPÉ [%s] x=%d y=%d w=%d\n", s.c_str(), x, y, w);
+  if (simJournal && y - h < 400 && y > 0) {   // chevauchements entre textes
+    struct T { int x0, y0, x1, y1; String s; };
+    static std::vector<T> vus; static uint32_t image = 0;
+    extern uint32_t _millis;
+    if (image != _millis) { vus.clear(); image = _millis; }
+    T t{x, y - h, x + w, y, s};
+    for (auto &o : vus) {
+      int ix = std::min(t.x1, o.x1) - std::max(t.x0, o.x0), iy = std::min(t.y1, o.y1) - std::max(t.y0, o.y0);
+      if (ix > 3 && iy > 3) fprintf(stderr, "  CHEVAUCHE [%s] / [%s] (%dx%d)\n", s.c_str(), o.s.c_str(), ix, iy);
+    }
+    vus.push_back(t);
+  }
+}
+#endif
 static void texte(const uint8_t *police, const String &s, int x, int y, uint16_t couleur) {
+#ifdef SIM_VERIF
+  verifTexte(police, s, x, y);
+#endif
   g->setFont(police);
   g->setTextColor(couleur);
   if (s.indexOf('\x01') < 0) { g->setCursor(x, y); g->print(s); return; }
@@ -1873,14 +1899,14 @@ void ui::dessiner(uint32_t m) {
       float f = metroMarche && metroBattue ? clampf(1.f - (m - metroBattue) / (float)std::min<uint32_t>(ib, 300), 0, 1) : 0;
       bool fort = metroNum % 4 == 0;
       uint16_t cb = fort ? 0xFD20 : accent;
-      g->fillCircle(CENTRE, top + 122, 66 + f * 7, f > 0 ? attenue(cb, 0.25f + 0.5f * f) : 0x10A2);
-      g->fillCircle(CENTRE, top + 122, 59, FOND_CARTE);
-      texteCentre(F_TEMP, String(metroBpm), CENTRE, top + 142, BLANC);
+      g->fillCircle(CENTRE, top + 124, 62 + f * 7, f > 0 ? attenue(cb, 0.25f + 0.5f * f) : 0x10A2);
+      g->fillCircle(CENTRE, top + 124, 55, FOND_CARTE);
+      texteCentre(F_TEMP, String(metroBpm), CENTRE, top + 144, BLANC);
       const char *nom = metroBpm < 60 ? "Lento" : metroBpm < 76 ? "Adagio" : metroBpm < 108 ? "Andante" : metroBpm < 120 ? "Moderato" : metroBpm < 168 ? "Allegro" : "Presto";
-      texteCentre(F_PETIT, String("BPM · ") + nom, CENTRE, top + 168, GRIS_CLAIR);
-      texteCentre(F_SOUS, "Métronome", CENTRE, top + 28, accent);
+      texteCentre(F_PETIT, String("BPM · ") + nom, CENTRE, top + 166, GRIS_CLAIR);
+      texteCentre(F_SOUS, "Métronome", CENTRE, top + 38, accent);
       for (int i = 0; i < 2; i++) {   // − et +
-        int bx = i ? CENTRE + 112 : CENTRE - 112, by = top + 122;
+        int bx = i ? CENTRE + 108 : CENTRE - 108, by = top + 124;
         g->fillCircle(bx, by, 26, 0x2124);
         g->fillRect(bx - 10, by - 2, 20, 4, BLANC);
         if (i) g->fillRect(bx - 2, by - 10, 4, 20, BLANC);
@@ -1890,7 +1916,7 @@ void ui::dessiner(uint32_t m) {
       texteCentre(F_FORT, metroMarche ? "Stop" : "Démarrer", CENTRE, top + 254, metroMarche ? BLANC : NOIR);
     } else if (carte->type == "accordeur") {
       float fr = accordFreq;
-      texteCentre(F_SOUS, "Accordeur", CENTRE, top + 28, accent);
+      texteCentre(F_SOUS, "Accordeur", CENTRE, top + 38, accent);
       // demi-cercle gradué de -50 à +50 cents
       int cx = CENTRE, cy = top + 200, rr = 150;
       g->fillArc(cx, cy, rr, rr - 6, 200, 340, 0x2945);
@@ -1941,7 +1967,7 @@ void ui::dessiner(uint32_t m) {
         texteCentre(F_TITRE, "?", CENTRE, cy + 12, 0x4A40);
         texteCentre(F_FORT, "Touche pour lancer", CENTRE, top + 250, BLANC);
       }
-      texteCentre(F_SOUS, "Pile ou face", CENTRE, top + 28, accent);
+      if (!pcDebut || t >= 1) texteCentre(F_SOUS, "Pile ou face", CENTRE, top + 36, accent);
     } else if (carte->type == "roue") {
       int n = rOptions.size(); if (n < 2) { rOptions = {"Oui", "Non"}; n = 2; }
       uint32_t e = rDebut ? m - rDebut : 99999;
@@ -1984,15 +2010,16 @@ void ui::dessiner(uint32_t m) {
         int px = CENTRE - spPW / 2 - (int)(spSortie * 20), py = dy - spPH / 2;
         g->fillRect(px - 2, py - 2, spPW + 4, spPH + 4, NOIR);
         g->draw16bitRGBBitmap(px, py, spPoch, spPW, spPH);
-      } else texteCentre(F_SOUS, "Spotify", CENTRE, top + 30, VERT);
+      } else texteCentre(F_SOUS, "Spotify", CENTRE, top + 34, VERT);
       if (spTitre.length()) {
-        auto l = couper(F_FORT, spTitre, 290, 1);
-        texteCentre(F_FORT, l.empty() ? spTitre : l[0], CENTRE, top + 168, BLANC);
+        const uint8_t *pt = largeur(F_FORT, spTitre) <= 300 ? F_FORT : F_TEXTE;   // un titre long passe en plus petit avant d'être coupé
+        auto l = couper(pt, spTitre, 300, 1);
+        texteCentre(pt, l.empty() ? spTitre : l[0], CENTRE, top + 168, BLANC);
         auto la = couper(F_TEXTE, spArtiste, 290, 1);
         texteCentre(F_TEXTE, la.empty() ? spArtiste : la[0], CENTRE, top + 193, GRIS_CLAIR);
       } else {   // rien ne joue : le message en entier (sur deux lignes)
         String a = spInfo.length() ? spInfo : String("Touche le bouton vert pour jouer");
-        auto la = couper(F_TEXTE, a, 300, 2);
+        auto la = couper(F_TEXTE, a, 310, 2);
         if (la.size() == 1) { texteCentre(F_FORT, "Rien ne joue", CENTRE, top + 166, BLANC); texteCentre(F_TEXTE, la[0], CENTRE, top + 192, GRIS_CLAIR); }
         else for (size_t i = 0; i < la.size(); i++) texteCentre(F_TEXTE, la[i], CENTRE, top + 168 + i * 24, GRIS_CLAIR);
       }
