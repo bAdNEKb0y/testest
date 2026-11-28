@@ -106,7 +106,13 @@ String audio::titreRadio() {
 }
 static void tacheRadio(void *) {
   while (true) {
-    if (radioOn && lecteur) { lecteur->loop(); vTaskDelay(1); }
+    if (radioOn && lecteur) {
+      // pris le temps d'un tour : radioStop() attend la fin du tour au lieu de couper le lecteur en plein travail
+      xSemaphoreTakeRecursive(verrouI2S, portMAX_DELAY);
+      if (radioOn) lecteur->loop();
+      xSemaphoreGiveRecursive(verrouI2S);
+      vTaskDelay(1);
+    }
     else vTaskDelay(pdMS_TO_TICKS(50));
   }
 }
@@ -137,7 +143,6 @@ void audio::radioStop() {
   if (!radioOn) return;
   xSemaphoreTakeRecursive(verrouI2S, portMAX_DELAY);
   radioOn = false;
-  vTaskDelay(pdMS_TO_TICKS(20));
   lecteur->stopSong();
   digitalWrite(PIN_AMPLI, LOW);
   demarrerI2S();  // nos micros et notre voix reprennent les broches
@@ -295,10 +300,12 @@ uint8_t *audio::ecouter(size_t &taille, volatile bool *stop, uint32_t maxMs) {
   int trames = 0, voix = 0, silence = 0, debutVoix = -1;
   bool parle = false;
   const float gainLogiciel = 2.0f;
+  int ratees = 0;
   while (n + 320 <= maxEch) {
     if (stop && *stop) break;
     size_t lu = i2s.readBytes((char *)brut, sizeof brut);
-    if (lu < sizeof brut) continue;
+    if (lu < sizeof brut) { if (++ratees > 50) break; continue; }   // micro muet : on abandonne au lieu de boucler sans fin
+    ratees = 0;
     // choisit le micro qui capte le mieux (le premier quart de seconde)
     if (canal < 0) {
       double l = 0, r = 0;

@@ -176,6 +176,7 @@ static QueueHandle_t filePhotos;
 static uint16_t *photoPx = nullptr;
 static int dessinPhoto(JPEGDRAW *d) {
   int w = std::min<int>(d->iWidth, ECRAN - d->x), h = std::min<int>(d->iHeight, ECRAN - d->y);
+  if (w <= 0 || h <= 0 || !photoPx) return 1;
   for (int r = 0; r < h; r++) memcpy(photoPx + (d->y + r) * ECRAN + d->x, d->pPixels + r * d->iWidth, w * 2);
   return 1;
 }
@@ -291,8 +292,9 @@ static void tacheRappels(void *) {
         String corps = "{\"id\":\"" + (alarme ? fait->substring(2) : *fait) + "\"}";
         relais(alarme ? "alarme_faite" : "rappel_fait", "POST", "application/json", (const uint8_t *)corps.c_str(), corps.length(), t, 15000);
       }
+      bool spotify = fait->indexOf("\"spotify_commande\"") >= 0;
       delete fait;
-      dernier = 0;
+      if (!spotify) dernier = 0;   // une case cochée rafraîchit l'agenda ; la télécommande Spotify, non
     }
     // pochette Spotify : téléchargée ici, à côté (pas dans la boucle de l'écran)
     {
@@ -1215,8 +1217,9 @@ void loop() {
   if (actif) derniereActivite = m;
   uint32_t inactif = m - derniereActivite;
   int lum = R.luminosite;
-  bool lampe = ui::typeCarte() == "lampe";
-  if (lampe) derniereActivite = m;
+  String typeOuvert = ui::typeCarte();
+  bool lampe = typeOuvert == "lampe";
+  if (lampe || (typeOuvert == "metronome" && ui::metroMarche) || typeOuvert == "accordeur") derniereActivite = m;
   // veille : grande heure, météo et petits yeux, écran plus sombre
   bool enVeille = veilleForcee || (R.veille > 0 && inactif > (uint32_t)R.veille * 60000) || (nuit && inactif > 30000);
   if (enVeille != ui::enVeille() && !ui::carteOuverte()) ui::modeVeille(enVeille);

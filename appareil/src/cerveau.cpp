@@ -131,6 +131,7 @@ static uint16_t *imgPx = nullptr;
 static int imgW = 0, imgH = 0;
 static int dessinJpeg(JPEGDRAW *d) {
   int w = std::min<int>(d->iWidth, imgW - d->x), h = std::min<int>(d->iHeight, imgH - d->y);
+  if (w <= 0 || h <= 0 || !imgPx) return 1;   // bloc hors de l'image : rien à copier
   for (int r = 0; r < h; r++) memcpy(imgPx + (d->y + r) * imgW + d->x, d->pPixels + r * d->iWidth, w * 2);
   return 1;
 }
