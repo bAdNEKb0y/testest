@@ -103,7 +103,6 @@ void ble::demarrer(const String &nom) {
   tx = svc->createCharacteristic(UUID_TX, NIMBLE_PROPERTY::NOTIFY | NIMBLE_PROPERTY::READ);
   NimBLECharacteristic *rx = svc->createCharacteristic(UUID_RX, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
   rx->setCallbacks(new RappelsRx());
-  svc->start();
   NimBLEAdvertising *pub = NimBLEDevice::getAdvertising();
   pub->setName(nom.c_str());
   pub->addServiceUUID(UUID_SERVICE);

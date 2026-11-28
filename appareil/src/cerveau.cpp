@@ -8,6 +8,7 @@
 #include <WiFi.h>
 #include <vector>
 #include <mutex>
+#include <atomic>
 
 namespace cerveau {
 void (*surMinuteur)(uint32_t, const String &) = nullptr;
@@ -32,9 +33,9 @@ struct Demande { TypeDemande t; String texte; uint32_t gen; };
 struct Son { int16_t *pcm; size_t n; String texte; uint32_t gen; };
 
 static QueueHandle_t fileDemandes, fileSons;
-static volatile uint32_t generation = 0;
+static std::atomic<uint32_t> generation{0};   // partagés entre les tâches : opérations atomiques
 static volatile bool finEcoute = false, coupe = false, enEcoute = false, enReflexion = false, production = false;
-static volatile int sonsEnAttente = 0;
+static std::atomic<int> sonsEnAttente{0};
 static uint32_t compteurCartes = 0;
 static String jeuSecret, etat = "prêt";
 static std::vector<std::pair<String, String>> historique;
