@@ -1613,10 +1613,11 @@ static void dessinerGrille(uint32_t m) {
     iconeApp(APPS[i].id, x, y, r);
   }
   // nom de l'appli du centre, en bas (comme sur une montre)
-  int w = largeur(F_SOUS, APPS[grilleProche].nom) + 28;
-  g->fillRoundRect(CENTRE - w / 2, 404, w, 30, 15, 0x10A2);
-  texteCentre(F_SOUS, APPS[grilleProche].nom, CENTRE, 425, BLANC);
-  if (ui::horsLigne && APPS[grilleProche].phrase[0]) texteCentre(F_PETIT, "il faut Internet", CENTRE, 448, GRIS_CLAIR);
+  bool besoinNet = ui::horsLigne && APPS[grilleProche].phrase[0];
+  int w = std::max(largeur(F_SOUS, APPS[grilleProche].nom), besoinNet ? largeur(F_PETIT, "il faut Internet") : 0) + 28;
+  g->fillRoundRect(CENTRE - w / 2, besoinNet ? 396 : 404, w, besoinNet ? 46 : 30, 15, 0x10A2);
+  texteCentre(F_SOUS, APPS[grilleProche].nom, CENTRE, besoinNet ? 416 : 425, BLANC);
+  if (besoinNet) texteCentre(F_PETIT, "il faut Internet", CENTRE, 434, GRIS_CLAIR);
 }
 void ui::dessiner(uint32_t m) {
   VERROU;
@@ -1872,20 +1873,20 @@ void ui::dessiner(uint32_t m) {
       float f = metroMarche && metroBattue ? clampf(1.f - (m - metroBattue) / (float)std::min<uint32_t>(ib, 300), 0, 1) : 0;
       bool fort = metroNum % 4 == 0;
       uint16_t cb = fort ? 0xFD20 : accent;
-      g->fillCircle(CENTRE, top + 118, 74 + f * 8, f > 0 ? attenue(cb, 0.25f + 0.5f * f) : 0x10A2);
-      g->fillCircle(CENTRE, top + 118, 66, FOND_CARTE);
-      texteCentre(F_TEMP, String(metroBpm), CENTRE, top + 138, BLANC);
+      g->fillCircle(CENTRE, top + 122, 66 + f * 7, f > 0 ? attenue(cb, 0.25f + 0.5f * f) : 0x10A2);
+      g->fillCircle(CENTRE, top + 122, 59, FOND_CARTE);
+      texteCentre(F_TEMP, String(metroBpm), CENTRE, top + 142, BLANC);
       const char *nom = metroBpm < 60 ? "Lento" : metroBpm < 76 ? "Adagio" : metroBpm < 108 ? "Andante" : metroBpm < 120 ? "Moderato" : metroBpm < 168 ? "Allegro" : "Presto";
-      texteCentre(F_PETIT, String("BPM · ") + nom, CENTRE, top + 166, GRIS_CLAIR);
+      texteCentre(F_PETIT, String("BPM · ") + nom, CENTRE, top + 168, GRIS_CLAIR);
       texteCentre(F_SOUS, "Métronome", CENTRE, top + 28, accent);
       for (int i = 0; i < 2; i++) {   // − et +
-        int bx = i ? CENTRE + 118 : CENTRE - 118, by = top + 118;
+        int bx = i ? CENTRE + 112 : CENTRE - 112, by = top + 122;
         g->fillCircle(bx, by, 26, 0x2124);
         g->fillRect(bx - 10, by - 2, 20, 4, BLANC);
         if (i) g->fillRect(bx - 2, by - 10, 4, 20, BLANC);
       }
-      for (int i = 0; i < 4; i++) g->fillCircle(CENTRE - 33 + i * 22, top + 198, 6, metroMarche && metroNum % 4 == i ? (i ? accent : 0xFD20) : 0x2945);
-      g->fillRoundRect(CENTRE - 90, top + 222, 180, 50, 25, metroMarche ? 0x52AA : accent);
+      for (int i = 0; i < 4; i++) g->fillCircle(CENTRE - 33 + i * 22, top + 204, 6, metroMarche && metroNum % 4 == i ? (i ? accent : 0xFD20) : 0x2945);
+      g->fillRoundRect(CENTRE - 80, top + 224, 160, 46, 23, metroMarche ? 0x52AA : accent);
       texteCentre(F_FORT, metroMarche ? "Stop" : "Démarrer", CENTRE, top + 254, metroMarche ? BLANC : NOIR);
     } else if (carte->type == "accordeur") {
       float fr = accordFreq;
@@ -1946,7 +1947,7 @@ void ui::dessiner(uint32_t m) {
       uint32_t e = rDebut ? m - rDebut : 99999;
       float t = clampf(e / 4200.f, 0, 1);
       float a0 = rDebut ? rDepart + (rFin - rDepart) * (1 - powf(1 - t, 4)) : 0;
-      int cx = CENTRE, cy = top + 142, rr = 118;
+      int cx = CENTRE, cy = top + 150, rr = 110;
       float s = 360.f / n;
       for (int i = 0; i < n; i++) {
         float d = fmodf(a0 + i * s, 360.f); if (d < 0) d += 360;

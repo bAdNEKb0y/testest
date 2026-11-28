@@ -554,12 +554,11 @@ static void carteTuto() {
 }
 // après une mise à jour : ce qui a changé (une seule fois)
 static const char *NOUVEAUTES[] = {
-  "« Mets du jazz pendant 30 min »",
-  "Radios favorites : « mets ma radio »",
-  "Tutoriel : dis « aide »",
-  "Sans Wi-Fi, mes applis restent là",
-  "Je préviens si ma batterie est faible",
-  "Je réponds pour moins cher",
+  "Télécommande Spotify + pochettes",
+  "Accordeur et métronome",
+  "Pile ou face et roue de la chance",
+  "« Des pâtes al dente » : minuteur",
+  "Rappels d'anniversaire",
 };
 static void carteNouveautes() {
   Carte *c = new Carte();
