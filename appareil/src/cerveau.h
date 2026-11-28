@@ -18,6 +18,7 @@ namespace cerveau {
   extern void (*surPlan)(const String &id, const String &titre, bool centre, int zoom);
   extern void (*surRadio)(const String &url, const String &nom);
   extern void (*surStopRadio)();
+  extern volatile int minuterieMusique;   // minutes avant d'arrêter la musique (lu puis remis à 0 par la boucle)
   extern void (*surBlindTest)(const String &url);
   extern void (*surNePasDeranger)(int minutes);   // 0 = désactiver
   extern void (*surInvite)(bool actif);           // mode invité (se désactive par un appui long sur BOOT)

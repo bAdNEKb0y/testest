@@ -494,10 +494,12 @@ static void carteTuto() {
 }
 // après une mise à jour : ce qui a changé (une seule fois)
 static const char *NOUVEAUTES[] = {
-  "Je réponds pour moins cher",
+  "« Mets du jazz pendant 30 min »",
+  "Radios favorites : « mets ma radio »",
   "Tutoriel : dis « aide »",
   "Sans Wi-Fi, mes applis restent là",
   "Je préviens si ma batterie est faible",
+  "Je réponds pour moins cher",
 };
 static void carteNouveautes() {
   Carte *c = new Carte();
@@ -909,6 +911,24 @@ void loop() {
     ui::horsLigne = !reseau::connecte();
   }
   if (demandeCode) { demandeCode = false; allumerEcran(); montrerCode(); }
+
+  // minuterie de sommeil : la musique baisse doucement pendant 30 s puis s'arrête
+  static uint32_t arretMusique = 0, arretPose = 0;
+  if (cerveau::minuterieMusique > 0) {
+    int mn = cerveau::minuterieMusique; cerveau::minuterieMusique = 0;
+    arretMusique = m + mn * 60000UL; arretPose = m;
+    ui::sousTitre("La musique s'arrêtera dans " + String(mn) + " min.", 3500);
+  }
+  if (arretMusique) {
+    if (!audio::radioActive() && m - arretPose > 60000) { arretMusique = 0; audio::volume(R.volume); }   // arrêtée entre-temps
+    else if ((int32_t)(arretMusique - m) <= 0) {
+      audio::radioStop(); audio::volume(R.volume); arretMusique = 0;
+      ui::fermerCarte(); ui::humeur(H_DORT, 4000);
+    } else if (arretMusique - m < 30000 && audio::radioActive()) {
+      static uint32_t dernierFondu = 0;
+      if (m - dernierFondu > 500) { dernierFondu = m; audio::volume(R.volume * (arretMusique - m) / 30000); }
+    }
+  }
 
   // --- toucher
   int16_t tx[2], ty[2];
