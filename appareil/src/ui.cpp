@@ -366,7 +366,7 @@ static const App APPS[] = {
   {"lampe", "Lampe", 0xFEA0, ""}, {"respiration", "Respirer", 0x5DDF, ""}, {"pas", "Pas", 0x07FF, ""},
   {"sport", "Sport", 0xFB08, "Lance une séance de sport de 10 minutes"}, {"dessin", "Dessin", 0xF81F, ""}, {"tables", "Tables", 0x47E8, ""},
   {"spotify", "Spotify", 0x1DCA, ""}, {"accordeur", "Accordeur", 0x2C5F, ""}, {"metronome", "Métronome", 0xB2A6, ""},
-  {"piece", "Pile ou face", 0xE4C0, ""}, {"roue", "Roue", 0xE8EC, "Fais tourner la roue de la chance"}, {"reflexes", "Réflexes", 0xFFE0, ""}, {"quiz", "Quiz", 0x8A7F, "Fais-moi un quiz"}, {"blindtest", "Blind test", 0xE8EC, "Lance un blind test"},
+  {"piece", "Pile ou face", 0xE4C0, ""}, {"roue", "Roue", 0xE8EC, ""}, {"reflexes", "Réflexes", 0xFFE0, ""}, {"quiz", "Quiz", 0x8A7F, "Fais-moi un quiz"}, {"blindtest", "Blind test", 0xE8EC, "Lance un blind test"},
   {"bruit", "Bruit", 0x6B4D, ""}, {"niveau", "Niveau", 0x2E8A, ""}, {"actu", "Actu", 0xC618, "Quoi de neuf aujourd'hui ?"},
   {"traduire", "Traduire", 0x34DF, "Je veux traduire une phrase"}, {"plan", "Plan", 0x2D6B, "Montre-moi la carte autour de moi"}, {"habitudes", "Habitudes", 0x07EF, "Montre mes habitudes"},
   {"defi", "Défi", 0xFCC0, "C'est quoi le défi du jour ?"}, {"des", "Dés", 0xF2A0, "Lance un dé"}, {"calcul", "Calculatrice", 0x8C71, ""}, {"cadran", "Cadrans", 0x3A9F, ""},
@@ -401,6 +401,7 @@ static int nbPlans = 0;
 static int lampeCouleur = 0;
 static bool chronoMarche = false;
 static uint32_t chronoDepart = 0, chronoCumul = 0;
+void ui::chronoLancer() { VERROU; chronoCumul = 0; chronoDepart = millis(); chronoMarche = true; }
 static uint32_t respDebut = 0;
 // tables de multiplication : 60 secondes pour répondre au plus de calculs
 static int tabTable = 0, tabA = 0, tabB = 0, tabRep[4], tabBonne = 0, tabScore = 0, tabErreurs = 0, tabDernier = -1;

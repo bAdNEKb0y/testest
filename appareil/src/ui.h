@@ -76,7 +76,8 @@ namespace ui {
   // métronome, accordeur, pile ou face, roue
   extern int metroBpm; extern volatile bool metroMarche; extern volatile uint32_t metroBattue; extern volatile int metroNum;
   extern volatile float accordFreq;                 // fréquence entendue (Hz), 0 = rien
-  void piece(int resultat = -1);                     // lance la pièce (0 pile, 1 face, -1 au hasard)
+  void piece(int resultat = -1);
+  void chronoLancer();                               // démarre le chrono à zéro (lancé à la voix)                     // lance la pièce (0 pile, 1 face, -1 au hasard)
   void roue(const std::vector<String> &options, int gagnant);
   extern int recordReflexes;                    // meilleur temps de réaction (ms)              // compteur de pas du jour
   void sport();                                 // (re)démarre la séance de sport de la carte ouverte                       // lance le jeu des tables (0 = toutes)

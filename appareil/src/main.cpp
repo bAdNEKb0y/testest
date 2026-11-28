@@ -584,8 +584,14 @@ static void carteLocale(const String &quoi) {
   else if (quoi == "heure") carteHeure();
   else if (quoi == "apps") { ui::fermerCarte(); ui::applis(true); }
   else if (quoi == "calcul") carteJeu("calcul");
+  else if (quoi.startsWith("metronome:")) {   // « un métronome à 100 » : réglé et lancé
+    audio::radioStop(); carteJeu("metronome");
+    ui::metroBpm = constrain(quoi.substring(10).toInt(), 30, 240); ui::metroNum = 0; ui::metroBattue = 0; ui::metroMarche = true;
+  }
+  else if (quoi == "chrono:go") { carteOutil("chrono"); ui::chronoLancer(); }
   else if (quoi == "metronome" || quoi == "accordeur" || quoi == "piece") { audio::radioStop(); carteJeu(quoi == "metronome" ? "metronome" : quoi == "accordeur" ? "accordeur" : "piece"); }
   else if (quoi == "roue") carteJeu("roue");
+  else if (quoi == "roue:go") { carteJeu("roue"); ui::roue({"Oui", "Non", "Peut-être", "Demain"}, -1); }
   else if (quoi == "spotify") {   // télécommande : on demande tout de suite ce qui joue
     if (!ui::carteOuverte() || !ui::carteEst("spotify")) carteJeu("spotify");
     JsonDocument d; d["action"] = "spotify_commande"; d["c"] = "etat"; envoyer(d);
