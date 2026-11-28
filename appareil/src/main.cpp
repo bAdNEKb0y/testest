@@ -113,6 +113,57 @@ static float hauteurNote(const float *x, int n, int taux) {
   float tt = best + (fabsf(den) > 1e-6f ? 0.5f * (a - c) / den : 0);
   return taux / tt;
 }
+// radar sonore : d'où vient le bruit ? On compare l'arrivée du son sur les deux micros (quelques centièmes de milliseconde d'écart)
+// et sa force de chaque côté ; on devine aussi ce que c'est (voix, choc, musique, bruit).
+static void ecouterRadar() {
+  const int N = 1024;
+  static float *g = nullptr, *d = nullptr;
+  if (!g) { g = (float *)ps_malloc(N * sizeof(float)); d = (float *)ps_malloc(N * sizeof(float)); }
+  if (!g || !d) { vTaskDelay(pdMS_TO_TICKS(500)); return; }
+  audio::lireMicroStereo(g, d, N);
+  double mg = 0, md = 0; for (int i = 0; i < N; i++) { mg += g[i]; md += d[i]; }
+  mg /= N; md /= N;
+  double eg = 0, ed = 0, pic = 0; int zc = 0;
+  for (int i = 0; i < N; i++) {
+    g[i] -= mg; d[i] -= md;
+    eg += g[i] * g[i]; ed += d[i] * d[i];
+    float v = fabsf(g[i] + d[i]) * 0.5f; if (v > pic) pic = v;
+    if (i && ((g[i] >= 0) != (g[i - 1] >= 0))) zc++;
+  }
+  float rg = sqrt(eg / N), rd = sqrt(ed / N), rms = (rg + rd) * 0.5f;
+  static float fond = 0.002f, avant = 0; static int fortDeSuite = 0;
+  float db = 20 * log10f(rms + 1e-7f), dbFond = 20 * log10f(fond + 1e-7f);
+  bool fort = rms > fond * 3.2f && rms > 0.0025f;
+  if (!fort) { fond = fond * 0.97f + rms * 0.03f; fortDeSuite = 0; avant = rms; return; }   // le calme apprend le bruit de fond
+  fortDeSuite++;
+  // écart de temps entre les micros : corrélation sur ±6 échantillons, affinée entre deux points
+  const int L = 6; float cc[2 * L + 1];
+  for (int k = -L; k <= L; k++) {
+    double sm = 0;
+    for (int i = L; i < N - L; i++) sm += g[i] * d[i + k];
+    cc[k + L] = sm;
+  }
+  int best = 0; for (int k = 1; k < 2 * L + 1; k++) if (cc[k] > cc[best]) best = k;
+  float decal = best - L;
+  if (best > 0 && best < 2 * L) { float a = cc[best - 1], b = cc[best], c = cc[best + 1], den = a - 2 * b + c; if (fabsf(den) > 1e-9f) decal += 0.5f * (a - c) / den; }
+  float coherence = cc[best] / (float)(sqrt(eg * ed) + 1e-9);
+  const float ECART_MAX = 2.2f;   // ≈ 4,5 cm entre les micros à 16 kHz
+  // le son arrive d'abord sur le micro le plus proche : si la voie de droite est en retard, le son vient de gauche
+  float angle = asinf(constrain(-decal / ECART_MAX, -1.f, 1.f)) * 180 / PI;
+  float ild = 20 * log10f((rd + 1e-7f) / (rg + 1e-7f));   // plus fort d'un côté
+  if (coherence < 0.4f) angle = constrain(ild * 12, -90.f, 90.f);   // son trop diffus : on se fie à la force
+  else angle = constrain(angle * 0.8f + ild * 3, -90.f, 90.f);
+  // ce que c'est (approximatif)
+  float zcr = zc / (float)N, crete = pic / (rms + 1e-7f);
+  int type = 0;
+  if (crete > 5.5f && rms > avant * 2.5f) type = 2;                 // choc : claquement, porte, pas
+  else if (fortDeSuite > 12 && zcr > 0.01f && zcr < 0.2f) type = 3; // son qui dure : musique
+  else if (zcr > 0.015f && zcr < 0.14f && crete < 5.5f) type = 1;   // voix
+  avant = rms;
+  float force = constrain((db - dbFond) / 30.f, 0.f, 1.f);
+  static uint32_t dernier = 0;
+  if (millis() - dernier > 110 || type == 2) { dernier = millis(); ui::radarSon(angle, force, type); }
+}
 static void tacheTest(void *) {
   static const int gamme[] = {523, 659, 784, 1047};
   while (true) {
@@ -127,6 +178,7 @@ static void tacheTest(void *) {
       audio::bip(ui::metroNum % 4 == 0 ? 1568 : 1046, 28, 0.35f);
       continue;
     }
+    if (tc == "radar" && !cerveau::occupe()) { ecouterRadar(); continue; }
     if (tc == "accordeur" && !cerveau::occupe()) {
       static float *ech = nullptr;
       if (!ech) ech = (float *)ps_malloc(2048 * sizeof(float));
@@ -591,6 +643,7 @@ static void carteLocale(const String &quoi) {
   else if (quoi == "chrono:go") { carteOutil("chrono"); ui::chronoLancer(); }
   else if (quoi == "metronome" || quoi == "accordeur" || quoi == "piece") { audio::radioStop(); carteJeu(quoi == "metronome" ? "metronome" : quoi == "accordeur" ? "accordeur" : "piece"); }
   else if (quoi == "roue") carteJeu("roue");
+  else if (quoi == "radar") { audio::radioStop(); carteJeu("radar"); }
   else if (quoi == "roue:go") { carteJeu("roue"); ui::roue({"Oui", "Non", "Peut-être", "Demain"}, -1); }
   else if (quoi == "spotify") {   // télécommande : on demande tout de suite ce qui joue
     if (!ui::carteOuverte() || !ui::carteEst("spotify")) carteJeu("spotify");
@@ -1225,7 +1278,7 @@ void loop() {
   int lum = R.luminosite;
   String typeOuvert = ui::typeCarte();
   bool lampe = typeOuvert == "lampe";
-  if (lampe || (typeOuvert == "metronome" && ui::metroMarche) || typeOuvert == "accordeur") derniereActivite = m;
+  if (lampe || (typeOuvert == "metronome" && ui::metroMarche) || typeOuvert == "accordeur" || typeOuvert == "radar") derniereActivite = m;
   // veille : grande heure, météo et petits yeux, écran plus sombre
   bool enVeille = veilleForcee || (R.veille > 0 && inactif > (uint32_t)R.veille * 60000) || (nuit && inactif > 30000);
   if (enVeille != ui::enVeille() && !ui::carteOuverte()) ui::modeVeille(enVeille);

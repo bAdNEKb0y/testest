@@ -340,6 +340,16 @@ void ui::roue(const std::vector<String> &options, int gagnant) {
   while (fin < rDepart + 360 * 5) fin += 360;
   rFin = fin; rDebut = millis();
 }
+// radar sonore : les derniers sons entendus, placés selon leur direction
+struct SonRadar { float angle, force; int type; uint32_t t; };
+static SonRadar radarSons[12]; static int radarN = 0; static bool radarInverse = false; static float radarBalayage = 0;
+static const uint16_t RADAR_C[] = {0x9CF3, 0x37FF, 0xFD20, 0xC81F};
+static const char *RADAR_NOM[] = {"Bruit", "Voix", "Choc", "Musique"};
+void ui::radarSon(float angle, float force, int type) {
+  VERROU;
+  radarSons[radarN % 12] = {radarInverse ? -angle : angle, force, constrain(type, 0, 3), millis()};
+  radarN++;
+}
 static const char *NOTES_FR[] = {"Do", "Do#", "Ré", "Ré#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si"};
 static String spImage, spPochId; static uint16_t *spPoch = nullptr; static int spPW = 0, spPH = 0;
 void ui::spotifyEtat(const String &titre, const String &artiste, bool joue, const String &info, const String &image) {
@@ -365,7 +375,7 @@ static const App APPS[] = {
   {"agenda", "Agenda", 0xFA6F, "Montre mon agenda"}, {"radio", "Radio", 0xA45F, "Mets la radio"}, {"musique", "Musique", 0x1EEA, "Mets de la musique sur Spotify"},
   {"lampe", "Lampe", 0xFEA0, ""}, {"respiration", "Respirer", 0x5DDF, ""}, {"pas", "Pas", 0x07FF, ""},
   {"sport", "Sport", 0xFB08, "Lance une séance de sport de 10 minutes"}, {"dessin", "Dessin", 0xF81F, ""}, {"tables", "Tables", 0x47E8, ""},
-  {"spotify", "Spotify", 0x1DCA, ""}, {"accordeur", "Accordeur", 0x2C5F, ""}, {"metronome", "Métronome", 0xB2A6, ""},
+  {"spotify", "Spotify", 0x1DCA, ""}, {"accordeur", "Accordeur", 0x2C5F, ""}, {"radar", "Radar sonore", 0x0461, ""}, {"metronome", "Métronome", 0xB2A6, ""},
   {"piece", "Pile ou face", 0xE4C0, ""}, {"roue", "Roue", 0xE8EC, ""}, {"reflexes", "Réflexes", 0xFFE0, ""}, {"quiz", "Quiz", 0x8A7F, "Fais-moi un quiz"}, {"blindtest", "Blind test", 0xE8EC, "Lance un blind test"},
   {"bruit", "Bruit", 0x6B4D, ""}, {"niveau", "Niveau", 0x2E8A, ""}, {"actu", "Actu", 0xC618, "Quoi de neuf aujourd'hui ?"},
   {"traduire", "Traduire", 0x34DF, "Je veux traduire une phrase"}, {"plan", "Plan", 0x2D6B, "Montre-moi la carte autour de moi"}, {"habitudes", "Habitudes", 0x07EF, "Montre mes habitudes"},
@@ -774,6 +784,7 @@ void ui::montrerCarte(Carte *c) {
   if (c->type == "piece") pcDebut = 0;
   if (c->type == "roue" && !rDebut) { rOptions = {"Oui", "Non", "Peut-être", "Demain"}; }
   if (c->type == "metronome") { metroMarche = false; metroNum = 0; }
+  if (c->type == "radar") radarN = 0;
   if (c->type == "bruit") bruitMax = 0;
   if (c->type == "blindtest") {
     if (millis() - btDebut > 15 * 60000) btScore = btTours = 0;   // nouvelle partie
@@ -881,6 +892,7 @@ static void tape(int x, int y) {
     return;
   }
   if (carte->type == "accordeur") return;
+  if (carte->type == "radar") { radarInverse = !radarInverse; radarN = 0; return; }   // toucher : inverse gauche et droite
   if (carte->type == "piece") { if (millis() - pcDebut > 1700) ui::piece(); return; }
   if (carte->type == "roue") { if (millis() - rDebut > 4300) { std::vector<String> o = rOptions; ui::roue(o, -1); } return; }
   if (carte->type == "spotify") {   // ⏮ ⏯ ⏭ ♥
@@ -1602,6 +1614,7 @@ static void iconeApp(const char *id, int cx, int cy, float r) {
   else if (i == "wifi_invite") { for (int a = 0; a < 3; a++) g->fillArc(cx, cy + 10 * k, (8 + a * 7) * k, (5 + a * 7) * k, 225, 315, BLANC); C(0, 10, 3, true); }
   else if (i == "aide") { C(0, 0, 17); if (k > 0.7f) texteCentre(F_FORT, "?", cx, cy + 8 * k, BLANC); else texteCentre(F_PETIT, "?", cx, cy + 5, BLANC); }
   else if (i == "metronome") { g->fillTriangle(cx - 14 * k, cy + 16 * k, cx + 14 * k, cy + 16 * k, cx, cy - 18 * k, BLANC); g->drawLine(cx, cy + 8 * k, cx + 10 * k, cy - 14 * k, APPS[0].c); g->fillCircle(cx + 6 * k, cy - 6 * k, 3 * k, APPS[0].c); }
+  else if (i == "radar") { for (int a = 1; a <= 3; a++) g->drawCircle(cx, cy, a * 6 * k, 0x07E8); g->drawLine(cx, cy, cx + 13 * k, cy - 11 * k, BLANC); g->fillCircle(cx + 8 * k, cy + 6 * k, 3 * k, 0xFD20); }
   else if (i == "accordeur") { g->fillRect(cx - 9 * k, cy - 18 * k, 4 * k, 20 * k, BLANC); g->fillRect(cx + 5 * k, cy - 18 * k, 4 * k, 20 * k, BLANC); g->fillRoundRect(cx - 9 * k, cy - 2 * k, 18 * k, 6 * k, 3 * k, BLANC); g->fillRect(cx - 2 * k, cy + 2 * k, 4 * k, 16 * k, BLANC); }
   else if (i == "piece") { C(0, 0, 17); g->drawCircle(cx, cy, 12 * k, 0xE4C0); if (k > 0.7f) texteCentre(F_PETIT, "1", cx, cy + 5, 0xE4C0); }
   else if (i == "roue") { for (int a = 0; a < 6; a++) g->fillArc(cx, cy, 18 * k, 0, a * 60, a * 60 + 60, a % 2 ? BLANC : 0xFBEF); g->fillCircle(cx, cy, 3 * k, APPS[0].c); }
@@ -1701,7 +1714,7 @@ void ui::dessiner(uint32_t m) {
   }
   // fermeture automatique quand on ne s'en sert plus
   if (carte && carteVisible && !appui && act != A_PARLE && act != A_ECOUTE && act != A_REFLECHIT) {
-    bool garde = carte->type == "config" || carte->type == "test" || carte->type == "dessin" || carte->type == "minuteur" || carte->type == "lampe" || carte->type == "respiration" || (carte->type == "chrono" && chronoMarche) || carte->type == "tables" || carte->type == "blindtest" || carte->type == "pas" || carte->type == "bruit" || carte->type == "niveau" || carte->type == "reflexes" || carte->type == "calcul" || carte->type == "spotify" || carte->type == "metronome" || carte->type == "accordeur" || carte->type == "piece" || carte->type == "roue" || (carte->type == "sport" && sportEtape < (int)carte->pages.size());
+    bool garde = carte->type == "config" || carte->type == "test" || carte->type == "dessin" || carte->type == "minuteur" || carte->type == "lampe" || carte->type == "respiration" || (carte->type == "chrono" && chronoMarche) || carte->type == "tables" || carte->type == "blindtest" || carte->type == "pas" || carte->type == "bruit" || carte->type == "niveau" || carte->type == "reflexes" || carte->type == "calcul" || carte->type == "spotify" || carte->type == "metronome" || carte->type == "accordeur" || carte->type == "radar" || carte->type == "piece" || carte->type == "roue" || (carte->type == "sport" && sportEtape < (int)carte->pages.size());
     uint32_t delai = garde ? 0 : (carte->type == "heure" ? 25000 : 60000);
     if (delai && m - derniereAction > delai) carteVisible = false;
   }
@@ -1915,6 +1928,38 @@ void ui::dessiner(uint32_t m) {
       for (int i = 0; i < 4; i++) g->fillCircle(CENTRE - 24 + i * 16, top + 164, 4, metroMarche && metroNum % 4 == i ? (i ? accent : 0xFD20) : 0x2945);
       g->fillRoundRect(CENTRE - 80, top + 222, 160, 46, 23, metroMarche ? 0x52AA : accent);
       texteCentre(F_FORT, metroMarche ? "Stop" : "Démarrer", CENTRE, top + 254, metroMarche ? BLANC : NOIR);
+    } else if (carte->type == "radar") {
+      // façon jeu vidéo : un radar vert qui balaie, et un arc lumineux sur le bord du côté d'où vient le son
+      int cx = CENTRE, cy = top + 136, rr = 96;
+      g->fillCircle(cx, cy, rr, 0x0161);
+      for (int k = 1; k <= 3; k++) g->drawCircle(cx, cy, rr * k / 3, 0x0B04);
+      g->drawLine(cx - rr, cy, cx + rr, cy, 0x0B04); g->drawLine(cx, cy - rr, cx, cy + rr, 0x0B04);
+      radarBalayage += dt * 2.4f;
+      for (int k = 0; k < 14; k++) {   // traînée du balayage
+        float a = radarBalayage - k * 0.035f;
+        g->drawLine(cx, cy, cx + cosf(a) * rr, cy + sinf(a) * rr, attenue(0x07E8, 0.85f - k * 0.06f));
+      }
+      g->fillTriangle(cx, cy - 8, cx - 6, cy + 6, cx + 6, cy + 6, BLANC);   // toi, au centre
+      int dernier = -1; uint32_t plusRecent = 0;
+      for (int i = 0; i < 12 && i < radarN; i++) {
+        SonRadar &s = radarSons[i];
+        uint32_t age = m - s.t; if (age > 3500) continue;
+        float f = 1.f - age / 3500.f;
+        float a = (s.angle - 90) * PI / 180;   // 0° = devant (en haut)
+        float d = rr * (0.92f - 0.6f * s.force);   // plus fort = plus près
+        uint16_t c = attenue(RADAR_C[s.type], 0.25f + 0.75f * f);
+        g->fillCircle(cx + cosf(a) * d, cy + sinf(a) * d, 4 + 8 * s.force * f, c);
+        // arc sur le bord de l'écran, comme les jeux qui montrent les bruits de pas
+        float deg = s.angle - 90;
+        g->fillArc(CENTRE, CENTRE, R - 3, R - 3 - (int)(6 + 10 * s.force * f), deg - 14, deg + 14, c);
+        if (s.t > plusRecent) { plusRecent = s.t; dernier = i; }
+      }
+      texteCentre(F_SOUS, "Radar sonore", CENTRE, top + 30, 0x07E8);
+      if (dernier >= 0 && m - radarSons[dernier].t < 3500) {
+        SonRadar &s = radarSons[dernier];
+        const char *cote = s.angle < -25 ? "à gauche" : s.angle > 25 ? "à droite" : "devant";
+        texteCentre(F_FORT, String(RADAR_NOM[s.type]) + " " + cote, CENTRE, top + 262, RADAR_C[s.type]);
+      } else texteCentre(F_PETIT, radarInverse ? "gauche et droite inversées · touche pour changer" : "fais du bruit autour de moi", CENTRE, top + 262, GRIS);
     } else if (carte->type == "accordeur") {
       float fr = accordFreq;
       texteCentre(F_SOUS, "Accordeur", CENTRE, top + 38, accent);

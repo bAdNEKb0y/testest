@@ -75,7 +75,8 @@ namespace ui {
   void spotifyJoue(bool joue);
   // métronome, accordeur, pile ou face, roue
   extern int metroBpm; extern volatile bool metroMarche; extern volatile uint32_t metroBattue; extern volatile int metroNum;
-  extern volatile float accordFreq;                 // fréquence entendue (Hz), 0 = rien
+  extern volatile float accordFreq;
+  void radarSon(float angle, float force, int type);   // radar sonore : angle -90 (gauche) … +90 (droite), force 0..1, type 0 bruit 1 voix 2 choc 3 musique                 // fréquence entendue (Hz), 0 = rien
   void piece(int resultat = -1);
   void chronoLancer();                               // démarre le chrono à zéro (lancé à la voix)                     // lance la pièce (0 pile, 1 face, -1 au hasard)
   void roue(const std::vector<String> &options, int gagnant);

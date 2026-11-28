@@ -20,5 +20,6 @@ namespace audio {
   String titreRadio();         // « Artiste - Titre » annoncé par la radio (vide si inconnu)
   float mesurerMicro(int ms);   // niveau du micro (0..1) pendant ms millisecondes, pour le mode test
   float dbfsMicro(int ms);
-  void lireMicro(float *mono, int n);   // n échantillons mono à 16 kHz (moyenne des deux micros), pour l'accordeur      // niveau du micro en dB pleine échelle (−90..0), pour le sonomètre
+  void lireMicro(float *mono, int n);
+  void lireMicroStereo(float *g, float *d, int n);   // les deux micros séparés, pour le radar sonore   // n échantillons mono à 16 kHz (moyenne des deux micros), pour l'accordeur      // niveau du micro en dB pleine échelle (−90..0), pour le sonomètre
 }

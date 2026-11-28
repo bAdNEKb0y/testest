@@ -189,6 +189,19 @@ void audio::lireMicro(float *mono, int n) {
   while (k < n) mono[k++] = 0;
   xSemaphoreGiveRecursive(verrouI2S);
 }
+void audio::lireMicroStereo(float *g, float *d, int n) {
+  radioStop();
+  xSemaphoreTakeRecursive(verrouI2S, portMAX_DELAY);
+  static int16_t brut[256 * 2];
+  int k = 0, ratees = 0;
+  while (k < n) {
+    size_t lu = i2s.readBytes((char *)brut, sizeof brut);
+    if (!lu) { if (++ratees > 20) break; continue; }
+    for (size_t j = 0; j + 1 < lu / 2 && k < n; j += 2, k++) { g[k] = brut[j] / 32768.f; d[k] = brut[j + 1] / 32768.f; }
+  }
+  while (k < n) { g[k] = d[k] = 0; k++; }
+  xSemaphoreGiveRecursive(verrouI2S);
+}
 float audio::niveauRadio() { return radioOn && lecteur && lecteur->isRunning() ? 1.f : 0.f; }
 
 bool audio::demarrer() {
