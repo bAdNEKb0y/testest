@@ -17,10 +17,11 @@ static String recu;
 static uint32_t dernierMorceau = 0;
 static SemaphoreHandle_t verrou;
 static int essais = 0;
+static uint32_t bloqueJusqua = 0;   // anti-devinette : ne se remet pas à zéro en se reconnectant
 
 class RappelsServeur : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer *s, NimBLEConnInfo &info) override {
-    estConnecte = true; deverrouille = false; essais = 0;
+    estConnecte = true; deverrouille = false;
     poignee = info.getConnHandle();
     montrerCode();
   }
@@ -65,9 +66,14 @@ static void traiter(String ligne) {
     return;
   }
   if (bas.startsWith("code ")) {
-    if (essais >= 5) { ble::envoyer("Trop d'essais. Déconnecte-toi et réessaie."); return; }
-    if (ligne.substring(5) == R.pin) { deverrouille = true; ble::envoyer("Code bon ! Tape « aide » pour voir les commandes."); }
-    else { essais++; montrerCode(); ble::envoyer("Code faux. Regarde l'écran du boîtier : le code y est affiché."); }
+    if (bloqueJusqua && (int32_t)(bloqueJusqua - millis()) > 0) { ble::envoyer("Trop d'essais. Réessaie dans " + String((bloqueJusqua - millis()) / 60000 + 1) + " min."); return; }
+    String c = ligne.substring(5); c.trim();
+    if (c == R.pin) { deverrouille = true; essais = 0; ble::envoyer("Code bon ! Tape « aide » pour voir les commandes."); }
+    else {
+      montrerCode();
+      if (++essais >= 5) { essais = 0; bloqueJusqua = millis() + 300000; ble::envoyer("Trop d'essais : bloqué 5 minutes."); }
+      else ble::envoyer("Code faux. Regarde l'écran du boîtier : le code y est affiché.");
+    }
     return;
   }
   if (!deverrouille) { ble::envoyer("Envoie d'abord : code XXXXXX (le code affiché sur le boîtier)."); return; }

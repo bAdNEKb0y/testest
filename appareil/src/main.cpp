@@ -602,7 +602,7 @@ static void carteLocale(const String &quoi) {
   else if (quoi == "wifi_invite") {   // QR code fait ici : le mot de passe ne quitte jamais le boîtier
     Carte *c = new Carte();
     c->type = "code"; c->locale = true;
-    if (!R.wifiInviteNom.length()) c->pages.push_back({bloc(B_SOUS, "Wi-Fi des invités"), bloc(B_TITRE, "Pas encore réglé"), bloc(B_TEXTE, "Ajoute le nom et le mot de passe sur ma page de réglages (nexxus.local).")});
+    if (!R.wifiInviteNom.length()) c->pages.push_back({bloc(B_SOUS, "Wi-Fi des invités"), bloc(B_TITRE, "Pas encore réglé"), bloc(B_TEXTE, "Ajoute le nom et le mot de passe sur ma page de réglages (komi.local).")});
     else {
       String mdp = R.wifiInviteMdp, echappe;
       for (char ch : mdp) { if (ch == '\\' || ch == ';' || ch == ',' || ch == ':' || ch == '"') echappe += '\\'; echappe += ch; }
@@ -685,6 +685,9 @@ String executerCommande(const String &brute) {
     String r = apres(5);
     int p = r.indexOf(';');
     String ssid = p >= 0 ? r.substring(0, p) : r, mdp = p >= 0 ? r.substring(p + 1) : "";
+    ssid.trim();
+    if (!ssid.length() || ssid.length() > 32) return "Nom de réseau invalide. Exemple : wifi MaBox;motdepasse";
+    if (mdp.length() && mdp.length() < 8) return "Un mot de passe Wi-Fi fait au moins 8 caractères.";
     ajouterReseau(ssid, mdp);
     reseau::reconnecter();
     return "Réseau « " + ssid + " » ajouté, je m'y connecte.";

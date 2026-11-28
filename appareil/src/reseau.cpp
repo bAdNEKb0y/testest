@@ -41,9 +41,14 @@ static bool depuisAP() {
   IPAddress c = serveur.client().remoteIP();
   return apActif && c[0] == 192 && c[1] == 168 && c[2] == 4;
 }
+// anti-devinette : au-delà de 20 refus en 5 minutes, la page se ferme 5 minutes
+static uint32_t refusDebut = 0, bloqueJusqua = 0; static int refus = 0;
 static bool autorise() {
   if (depuisAP()) return true;
-  if (serveur.authenticate("komi", R.pin.c_str())) return true;
+  if (bloqueJusqua && (int32_t)(bloqueJusqua - millis()) > 0) { serveur.send(429, "text/plain; charset=utf-8", "Trop d'essais. Reessaie dans quelques minutes."); return false; }
+  if (serveur.authenticate("komi", R.pin.c_str())) { refus = 0; return true; }
+  if (millis() - refusDebut > 300000) { refusDebut = millis(); refus = 0; }
+  if (++refus > 20) { bloqueJusqua = millis() + 300000; refus = 0; ui::sousTitre("Quelqu'un essaie de deviner mon code : je bloque 5 minutes.", 6000); }
   if (reseau::surCodeDemande) reseau::surCodeDemande();
   serveur.requestAuthentication(BASIC_AUTH, "Komi", "Le code est affiche sur l'ecran du boitier");
   return false;
@@ -122,6 +127,9 @@ static void routes() {
     JsonDocument d;
     if (!lireCorps(d)) return json("{\"erreur\":\"illisible\"}", 400);
     String ssid = d["ssid"] | "", mdp = d["mdp"] | "";
+    ssid.trim();
+    if (!ssid.length() || ssid.length() > 32 || mdp.length() > 63) return json("{\"erreur\":\"Nom de réseau ou mot de passe invalide.\"}", 400);
+    if (!(d["oublier"] | false) && mdp.length() && mdp.length() < 8) return json("{\"erreur\":\"Un mot de passe Wi-Fi fait au moins 8 caractères.\"}", 400);
     if (d["oublier"] | false) oublierReseau(ssid); else ajouterReseau(ssid, mdp);
     reseau::reconnecter();
     json(reglagesJson());
@@ -165,12 +173,13 @@ static void routes() {
     delay(400);
     ESP.restart();
   });
-  // mise à jour sans fil : envoyer nexxus-maj.bin
+  // mise à jour sans fil : envoyer komi-maj.bin
   serveur.on("/maj", HTTP_POST,
     []() {
       if (!autorise()) return;
-      bool ok = !Update.hasError();
-      json(ok ? "{\"ok\":true}" : "{\"erreur\":\"La mise à jour a échoué. Vérifie que c'est bien le fichier nexxus-maj.bin.\"}", ok ? 200 : 500);
+      bool ok = !Update.hasError() && Update.isFinished();
+      json(ok ? "{\"ok\":true}" : "{\"erreur\":\"La mise à jour a échoué. Vérifie que c'est bien le fichier komi-maj.bin (pas komi-complet.bin).\"}", ok ? 200 : 500);
+      if (!ok) ui::sousTitre("La mise à jour a raté : je garde l'ancienne version.", 8000);
       if (ok) { delay(600); ESP.restart(); }
     },
     []() {
@@ -179,14 +188,20 @@ static void routes() {
       if (u.status == UPLOAD_FILE_START) {
         permis = depuisAP() || serveur.authenticate("komi", R.pin.c_str());
         if (!permis) return;
+        if (cerveau::surStopRadio) cerveau::surStopRadio();   // la radio et la mise à jour se gêneraient
         ui::sousTitre("Mise à jour en cours… ne m'éteins pas !", 120000);
         ui::humeur(H_SURPRIS);
-        Update.begin(UPDATE_SIZE_UNKNOWN);
+        if (!Update.begin(UPDATE_SIZE_UNKNOWN)) { permis = false; return; }
       } else if (u.status == UPLOAD_FILE_WRITE && permis) {
-        Update.write(u.buf, u.currentSize);
+        // un vrai firmware ESP32 commence par l'octet magique 0xE9
+        if (u.totalSize == u.currentSize && u.currentSize && u.buf[0] != 0xE9) { Update.abort(); permis = false; return; }
+        if (Update.write(u.buf, u.currentSize) != u.currentSize) { Update.abort(); permis = false; }
       } else if (u.status == UPLOAD_FILE_END && permis) {
         Update.end(true);
         ui::sousTitre(Update.hasError() ? "La mise à jour a raté." : "Mise à jour faite, je redémarre !", 8000);
+      } else if (u.status == UPLOAD_FILE_ABORTED && permis) {
+        Update.abort(); permis = false;
+        ui::sousTitre("Envoi coupé : je garde l'ancienne version.", 6000);
       }
     });
   serveur.onNotFound([]() {
@@ -258,7 +273,9 @@ static void tacheReseau(void *) {
       if (!connecteDepuis) {
         connecteDepuis = millis();
         Serial.printf("[wifi] connecté à %s, %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
-        if (!mdns) { mdns = MDNS.begin("komi"); if (mdns) MDNS.addService("http", "tcp", 80); }
+        // komi.local : relancé à chaque connexion (sinon il peut se perdre après un changement de box)
+        if (mdns) MDNS.end();
+        mdns = MDNS.begin("komi"); if (mdns) MDNS.addService("http", "tcp", 80);
         if (!heure) { configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org", "time.google.com"); heure = true; }
         if (apActif) apFermeA = millis() + 90000;  // laisse le temps de voir l'adresse sur le téléphone
         if (reseau::surReglagesChanges) reseau::surReglagesChanges();

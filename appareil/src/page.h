@@ -1,4 +1,4 @@
-// Nexxus — page de réglages servie par le boîtier (http://nexxus.local)
+// Nexxus — page de réglages servie par le boîtier (http://komi.local)
 #pragma once
 #include <Arduino.h>
 
@@ -42,7 +42,7 @@ button.second{background:#1a222d;color:var(--t)}button.danger{background:#2a1416
 </section>
 
 <section><h2>Cerveau</h2>
-<label>Adresse du relais</label><input id="serveur" placeholder="https://nexxus.pm/relay.php">
+<label>Adresse du relais</label><input id="serveur" placeholder="https://ton-site.fr/relay.php">
 <label>Code appareil (le même que $CODE_APPAREIL dans relay.php)</label>
 <div class="ligne"><input id="code" placeholder="laisser vide pour ne pas changer" autocomplete="off"><button class="second" onclick="genCode()">Créer</button></div>
 <label>Personnalité</label><select id="style"><option value="pote">Le pote</option><option value="majordome">Le majordome</option><option value="sarcastique">Le sarcastique</option><option value="prof">Le prof</option><option value="coach">Le coach sportif</option><option value="zen">Le zen</option><option value="pirate">Le pirate</option></select>
