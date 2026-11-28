@@ -235,7 +235,13 @@ static void tacheRappels(void *) {
         JsonDocument d;
         if (!deserializeJson(d, *fait)) {
           String action = d["action"] | "";
-          relais(action.c_str(), "POST", "application/json", (const uint8_t *)fait->c_str(), fait->length(), t, 15000);
+          int code = relais(action.c_str(), "POST", "application/json", (const uint8_t *)fait->c_str(), fait->length(), t, 15000);
+          if (action == "spotify_commande") {   // la réponse = ce qui joue maintenant
+            JsonDocument r;
+            if (code != 200 || deserializeJson(r, t.d, t.n)) ui::spotifyEtat("", "", false, "Pas de réponse du relais");
+            else if (r["erreur"].is<const char *>()) ui::spotifyEtat("", "", false, r["erreur"] | "");
+            else ui::spotifyEtat(r["titre"] | "", r["artiste"] | "", r["joue"] | false, String(r["appareil"] | "").length() ? String("sur ") + (r["appareil"] | "") : String(""));
+          }
         }
       } else {
         bool alarme = fait->startsWith("A:");
@@ -523,6 +529,10 @@ static void carteLocale(const String &quoi) {
   else if (quoi == "heure") carteHeure();
   else if (quoi == "apps") { ui::fermerCarte(); ui::applis(true); }
   else if (quoi == "calcul") carteJeu("calcul");
+  else if (quoi == "spotify") {   // télécommande : on demande tout de suite ce qui joue
+    if (!ui::carteOuverte() || !ui::carteEst("spotify")) carteJeu("spotify");
+    JsonDocument d; d["action"] = "spotify_commande"; d["c"] = "etat"; envoyer(d);
+  }
   else if (quoi == "tuto" || quoi == "aide") carteTuto();
   else if (quoi == "nouveautes") carteNouveautes();
   else if (quoi == "cadran") {   // cadran suivant, montré tout de suite en aperçu
@@ -764,6 +774,10 @@ void setup() {
     else if (id == "encore_reveil") finReveil(true);
     else if (id == "stop_radio") { audio::radioStop(); ui::fermerCarte(); }
     else if (id == "test_son") testSon = true;
+    else if (id.startsWith("spot:")) {
+      if (WiFi.status() != WL_CONNECTED) { ui::spotifyEtat("", "", false, "Il me faut Internet"); return; }
+      JsonDocument d; d["action"] = "spotify_commande"; d["c"] = id.substring(5); envoyer(d);
+    }
     else if (id.startsWith("appl:")) carteLocale(id.substring(5));            // appli du boîtier
     else if (id.startsWith("appq:")) {   // appli qui passe par le cerveau
       allumerEcran();
@@ -914,6 +928,7 @@ void loop() {
 
   // minuterie de sommeil : la musique baisse doucement pendant 30 s puis s'arrête
   static uint32_t arretMusique = 0, arretPose = 0;
+  if (cerveau::minuterieMusique < 0) { cerveau::minuterieMusique = 0; if (arretMusique) { arretMusique = 0; audio::volume(R.volume); } }
   if (cerveau::minuterieMusique > 0) {
     int mn = cerveau::minuterieMusique; cerveau::minuterieMusique = 0;
     arretMusique = m + mn * 60000UL; arretPose = m;

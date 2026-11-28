@@ -46,6 +46,7 @@ namespace ui {
   void montrerCarte(Carte *c);                  // prend possession de la carte
   void fermerCarte();
   bool carteOuverte();
+  bool carteEst(const char *type);   // la carte ouverte est-elle de ce type ?
   String titreCarte();                          // pour le suivi de conversation
   String typeCarte();                           // type de la carte ouverte ("" si aucune)
   void attacherImage(uint32_t carteId, const String &imgId, uint16_t *px, int w, int h);
@@ -67,6 +68,9 @@ namespace ui {
   bool applisOuvertes();
   extern int pasJour, objectifPas;
   extern float bruitDb, bulleX, bulleY;          // sonomètre (dB estimés), niveau à bulle (inclinaison en g)
+  // télécommande Spotify (mise à jour par le relais)
+  void spotifyEtat(const String &titre, const String &artiste, bool joue, const String &info = "");
+  void spotifyJoue(bool joue);
   extern int recordReflexes;                    // meilleur temps de réaction (ms)              // compteur de pas du jour
   void sport();                                 // (re)démarre la séance de sport de la carte ouverte                       // lance le jeu des tables (0 = toutes)
   extern void (*surImage)(const String &id, const String &legende);  // toucher une photo : la voir en grand

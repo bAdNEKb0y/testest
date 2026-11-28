@@ -282,8 +282,9 @@ static void reflechir(const String &texte, uint32_t gen) {
     if (type == "minuteur" && cerveau::surMinuteur) cerveau::surMinuteur(a["secondes"] | 60, a["nom"] | "Minuteur");
     else if (type == "annuler_minuteurs" && cerveau::surAnnulerMinuteurs) cerveau::surAnnulerMinuteurs();
     else if (type == "carte" && cerveau::surCarteLocale) cerveau::surCarteLocale(a["quoi"] | "appareil");
-    else if (type == "musique" && cerveau::surRadio) { radioApres = a["url"] | ""; radioNom = a["nom"] | "Radio"; blindTest = String(a["jeu"] | "") == "blindtest"; if ((int)(a["arret"] | 0) > 0) cerveau::minuterieMusique = a["arret"] | 0; }
+    else if (type == "musique" && cerveau::surRadio) { radioApres = a["url"] | ""; radioNom = a["nom"] | "Radio"; blindTest = String(a["jeu"] | "") == "blindtest"; cerveau::minuterieMusique = (int)(a["arret"] | 0) > 0 ? (int)(a["arret"] | 0) : -1; }   // -1 : une nouvelle radio annule l'ancienne minuterie
     else if (type == "arret_musique") cerveau::minuterieMusique = a["minutes"] | 0;
+    else if (type == "spotify") ui::spotifyEtat(a["titre"] | "", a["artiste"] | "", a["joue"] | false, String(a["appareil"] | "").length() ? String("sur ") + (a["appareil"] | "") : String(""));
     else if (type == "stop_musique" && cerveau::surStopRadio) cerveau::surStopRadio();
     else if (type == "alarmes" && cerveau::surAlarmesChangees) cerveau::surAlarmesChangees();
     else if (type == "ecole" && cerveau::surEcole) cerveau::surEcole(a["minutes"] | 0);

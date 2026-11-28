@@ -291,6 +291,13 @@ static float defil = 0, defilVit = 0, tirage = 0, decalPage = 0;
 static uint32_t derniereAction = 0, carteOuverteA = 0;
 static int nbCartesVues = 0, nbFermetures = 0;
 static uint32_t astuceRouvrirFin = 0;
+static String spTitre, spArtiste, spInfo;
+static bool spJoue = false;
+static uint32_t spAppui = 0, spAime = 0; static int spDernier = -1;
+static float spAngle = 0;
+void ui::spotifyEtat(const String &titre, const String &artiste, bool joue, const String &info) { VERROU; spTitre = titre; spArtiste = artiste; spJoue = joue; spInfo = info; miseSale = true; }
+void ui::spotifyJoue(bool joue) { VERROU; spJoue = joue; }
+bool ui::carteEst(const char *type) { VERROU; return carte && carteVisible && carte->type == type; }
 static String choixFait;
 static uint16_t *photoPx = nullptr;
 // ------------------------------------------------------------------ grille d'applis (façon montre) : icônes rondes en nid d'abeille, plus grosses au centre
@@ -301,7 +308,7 @@ static const App APPS[] = {
   {"agenda", "Agenda", 0xFA6F, "Montre mon agenda"}, {"radio", "Radio", 0xA45F, "Mets la radio"}, {"musique", "Musique", 0x1EEA, "Mets de la musique sur Spotify"},
   {"lampe", "Lampe", 0xFEA0, ""}, {"respiration", "Respirer", 0x5DDF, ""}, {"pas", "Pas", 0x07FF, ""},
   {"sport", "Sport", 0xFB08, "Lance une séance de sport de 10 minutes"}, {"dessin", "Dessin", 0xF81F, ""}, {"tables", "Tables", 0x47E8, ""},
-  {"reflexes", "Réflexes", 0xFFE0, ""}, {"quiz", "Quiz", 0x8A7F, "Fais-moi un quiz"}, {"blindtest", "Blind test", 0xE8EC, "Lance un blind test"},
+  {"spotify", "Spotify", 0x1DCA, ""}, {"reflexes", "Réflexes", 0xFFE0, ""}, {"quiz", "Quiz", 0x8A7F, "Fais-moi un quiz"}, {"blindtest", "Blind test", 0xE8EC, "Lance un blind test"},
   {"bruit", "Bruit", 0x6B4D, ""}, {"niveau", "Niveau", 0x2E8A, ""}, {"actu", "Actu", 0xC618, "Quoi de neuf aujourd'hui ?"},
   {"traduire", "Traduire", 0x34DF, "Je veux traduire une phrase"}, {"plan", "Plan", 0x2D6B, "Montre-moi la carte autour de moi"}, {"habitudes", "Habitudes", 0x07EF, "Montre mes habitudes"},
   {"defi", "Défi", 0xFCC0, "C'est quoi le défi du jour ?"}, {"des", "Dés", 0xF2A0, "Lance un dé"}, {"calcul", "Calculatrice", 0x8C71, ""}, {"cadran", "Cadrans", 0x3A9F, ""},
@@ -802,6 +809,18 @@ static void tape(int x, int y) {
   if (carte->type == "sport") {   // toucher : pause / reprise
     if (sportPause) { sportCumulPause += millis() - sportPause; sportPause = 0; }
     else if (sportDebut) sportPause = millis();
+    return;
+  }
+  if (carte->type == "spotify") {   // ⏮ ⏯ ⏭ ♥
+    int top = HAUT_CARTE;
+    if (y > top + 205 && y < top + 275) {
+      int i = constrain((x - (CENTRE - 140)) / 70, 0, 3);
+      static const char *ids[] = {"spot:precedent", "spot:pp", "spot:suivant", "spot:aimer"};
+      spAppui = millis(); spDernier = i;
+      if (i == 1) spJoue = !spJoue;
+      if (i == 3) spAime = millis();
+      if (ui::surBouton) ui::surBouton(i == 1 ? (spJoue ? "spot:reprendre" : "spot:pause") : ids[i]);
+    }
     return;
   }
   if (carte->type == "calcul") {
@@ -1510,6 +1529,7 @@ static void iconeApp(const char *id, int cx, int cy, float r) {
   else if (i == "des") { Rr(-13, -13, 26, 26); C(-6, -6, 3, true); C(6, 6, 3, true); C(0, 0, 3, true); }
   else if (i == "wifi_invite") { for (int a = 0; a < 3; a++) g->fillArc(cx, cy + 10 * k, (8 + a * 7) * k, (5 + a * 7) * k, 225, 315, BLANC); C(0, 10, 3, true); }
   else if (i == "aide") { C(0, 0, 17); if (k > 0.7f) texteCentre(F_FORT, "?", cx, cy + 8 * k, BLANC); else texteCentre(F_PETIT, "?", cx, cy + 5, BLANC); }
+  else if (i == "spotify") { for (int a = 0; a < 3; a++) g->fillArc(cx, cy + (8 + a * 2) * k, (22 - a * 6) * k, (19 - a * 6) * k, 220, 320, NOIR); }
   else if (i == "calcul") { Rr(-14, -17, 28, 34); Rr(-9, -12, 18, 8, true); for (int a = 0; a < 3; a++) for (int b = 0; b < 2; b++) C(-6 + a * 6, 3 + b * 7, 2, true); }
   else if (i == "cadran") { C(0, 0, 17); L(0, 0, 0, -10); L(0, 0, 9, 0); for (int a = 0; a < 4; a++) { float an = a * 1.5708f; C(cosf(an) * 13, sinf(an) * 13, 1.5f, true); } }
   else if (i == "pendu") { L(-12, 16, 6, 16); L(-8, 16, -8, -16); L(-8, -16, 10, -16); L(10, -16, 10, -10); C(10, -4, 5); L(10, 1, 10, 10); }
@@ -1604,7 +1624,7 @@ void ui::dessiner(uint32_t m) {
   }
   // fermeture automatique quand on ne s'en sert plus
   if (carte && carteVisible && !appui && act != A_PARLE && act != A_ECOUTE && act != A_REFLECHIT) {
-    bool garde = carte->type == "config" || carte->type == "test" || carte->type == "dessin" || carte->type == "minuteur" || carte->type == "lampe" || carte->type == "respiration" || (carte->type == "chrono" && chronoMarche) || carte->type == "tables" || carte->type == "blindtest" || carte->type == "pas" || carte->type == "bruit" || carte->type == "niveau" || carte->type == "reflexes" || carte->type == "calcul" || (carte->type == "sport" && sportEtape < (int)carte->pages.size());
+    bool garde = carte->type == "config" || carte->type == "test" || carte->type == "dessin" || carte->type == "minuteur" || carte->type == "lampe" || carte->type == "respiration" || (carte->type == "chrono" && chronoMarche) || carte->type == "tables" || carte->type == "blindtest" || carte->type == "pas" || carte->type == "bruit" || carte->type == "niveau" || carte->type == "reflexes" || carte->type == "calcul" || carte->type == "spotify" || (carte->type == "sport" && sportEtape < (int)carte->pages.size());
     uint32_t delai = garde ? 0 : (carte->type == "heure" ? 25000 : 60000);
     if (delai && m - derniereAction > delai) carteVisible = false;
   }
@@ -1798,6 +1818,46 @@ void ui::dessiner(uint32_t m) {
       g->fillCircle(px, py, 18, attenue(c, 0.85f)); g->fillCircle(px - 5, py - 6, 5, BLANC);
       char t[24]; snprintf(t, sizeof t, "%d,%d°", (int)ang, (int)(ang * 10) % 10);
       texteCentre(F_TITRE, droit ? String("C'est droit !") : String(t), CENTRE, top + 258, droit ? 0x4F50 : BLANC);
+    } else if (carte->type == "spotify") {
+      const uint16_t VERT = 0x1DCA;
+      texteCentre(F_SOUS, "Spotify", CENTRE, top + 30, VERT);
+      // disque qui tourne quand la musique joue
+      int dx = CENTRE, dy = top + 92;
+      if (spJoue) spAngle += dt * 2.2f;
+      g->fillCircle(dx, dy, 46, 0x10A2);
+      for (int k = 0; k < 3; k++) g->drawCircle(dx, dy, 22 + k * 8, 0x2945);
+      g->fillCircle(dx, dy, 15, VERT);
+      g->fillCircle(dx, dy, 3, NOIR);
+      g->fillCircle(dx + cosf(spAngle) * 36, dy + sinf(spAngle) * 36, 3, attenue(BLANC, 0.7f));
+      if (spTitre.length()) {
+        auto l = couper(F_FORT, spTitre, 290, 1);
+        texteCentre(F_FORT, l.empty() ? spTitre : l[0], CENTRE, top + 166, BLANC);
+        auto la = couper(F_TEXTE, spArtiste, 290, 1);
+        texteCentre(F_TEXTE, la.empty() ? spArtiste : la[0], CENTRE, top + 192, GRIS_CLAIR);
+      } else {   // rien ne joue : le message en entier (sur deux lignes)
+        String a = spInfo.length() ? spInfo : String("Touche le bouton vert pour jouer");
+        auto la = couper(F_TEXTE, a, 300, 2);
+        if (la.size() == 1) { texteCentre(F_FORT, "Rien ne joue", CENTRE, top + 166, BLANC); texteCentre(F_TEXTE, la[0], CENTRE, top + 192, GRIS_CLAIR); }
+        else for (size_t i = 0; i < la.size(); i++) texteCentre(F_TEXTE, la[i], CENTRE, top + 168 + i * 24, GRIS_CLAIR);
+      }
+      for (int i = 0; i < 4; i++) {
+        int bx = CENTRE - 105 + i * 70, by = top + 240;
+        bool presse = spDernier == i && m - spAppui < 160;
+        uint16_t fond = i == 1 ? (presse ? BLANC : VERT) : (presse ? GRIS : 0x2124), enc = i == 1 ? NOIR : BLANC;
+        g->fillCircle(bx, by, i == 1 ? 29 : 24, fond);
+        if (i == 0 || i == 2) {
+          int s = i == 0 ? -1 : 1;
+          g->fillTriangle(bx - 7 * s, by - 9, bx - 7 * s, by + 9, bx + 6 * s, by, enc);
+          g->fillRect(i == 0 ? bx - 10 : bx + 7, by - 9, 3, 18, enc);
+        } else if (i == 1) {
+          if (spJoue) { g->fillRect(bx - 8, by - 10, 6, 20, enc); g->fillRect(bx + 2, by - 10, 6, 20, enc); }
+          else g->fillTriangle(bx - 6, by - 11, bx - 6, by + 11, bx + 11, by, enc);
+        } else {
+          uint16_t ch = m - spAime < 1500 ? VERT : enc;
+          g->fillCircle(bx - 5, by - 3, 6, ch); g->fillCircle(bx + 5, by - 3, 6, ch);
+          g->fillTriangle(bx - 11, by - 1, bx + 11, by - 1, bx, by + 11, ch);
+        }
+      }
     } else if (carte->type == "reflexes") {
       uint32_t mm = m;
       if (rfEtat == 1 && (int32_t)(mm - rfVert) >= 0) rfEtat = 2;
