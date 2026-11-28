@@ -92,6 +92,9 @@ static void annulerMinuteurs() {
   sonnerie = false;
 }
 static volatile bool testSon = false;
+static bool estLaNuit();
+static bool nePasDeranger();
+static bool sonsPermis();
 // hauteur d'une note (méthode YIN simplifiée) : renvoie la fréquence en Hz, 0 si rien de net
 static float hauteurNote(const float *x, int n, int taux) {
   const int tMin = taux / 1100, tMax = std::min(n / 2, taux / 60);
@@ -162,7 +165,41 @@ static void ecouterRadar() {
   avant = rms;
   float force = constrain((db - dbFond) / 30.f, 0.f, 1.f);
   static uint32_t dernier = 0;
-  if (millis() - dernier > 110 || type == 2) { dernier = millis(); ui::radarSon(angle, force, type); }
+  if (millis() - dernier > 110 || type == 2) {
+    dernier = millis(); ui::radarSon(angle, force, type);
+    static uint32_t dernierPing = 0;
+    if (sonsPermis() && millis() - dernierPing > 900) {   // « ping » de sonar, pas plus d'un par seconde
+      dernierPing = millis();
+      audio::bip(1760, 30, 0.06f);
+      audio::lireMicroStereo(g, d, N);   // on jette ce que le micro vient d'entendre : notre propre ping
+      avant = 0;
+    }
+  }
+}
+// petits sons de l'interface : joués dans leur propre tâche pour ne jamais ralentir l'écran
+static QueueHandle_t fileSonsUi = nullptr;
+static bool sonsPermis() {
+  return R.sonsUi && !ecoleActif && !cerveau::occupe() && !audio::radioActive() && !nePasDeranger() && !estLaNuit();
+}
+static void tacheSonsUi(void *) {
+  const char *id;
+  while (true) {
+    if (xQueueReceive(fileSonsUi, &id, portMAX_DELAY) != pdTRUE) continue;
+    if (!sonsPermis()) continue;
+    String s = id;
+    if (s == "tic") audio::bip(2400, 7, 0.09f);
+    else if (s == "ouvrir") { audio::bip(988, 28, 0.10f); audio::bip(1480, 34, 0.10f); }
+    else if (s == "grille") audio::bip(740, 22, 0.07f);
+    else if (s == "bon") { audio::bip(1319, 55, 0.14f); audio::bip(1760, 70, 0.14f); }
+    else if (s == "faux") audio::bip(311, 150, 0.14f);
+    else if (s == "ding") audio::bip(1568, 140, 0.13f);
+    else if (s == "lance") { static const int n[] = {523, 659, 784}; audio::melodie(n, 3, 35); }
+    else if (s == "gagne") { static const int n[] = {784, 988, 1175, 1568}; audio::melodie(n, 4, 80); }
+    else if (s == "clic") audio::bip(1800, 9, 0.07f);
+  }
+}
+static void sonUi(const char *id) {   // appelé par l'écran : ne bloque jamais
+  if (fileSonsUi && R.sonsUi) xQueueSend(fileSonsUi, &id, 0);
 }
 static void tacheTest(void *) {
   static const int gamme[] = {523, 659, 784, 1047};
@@ -894,6 +931,7 @@ void setup() {
     else if (id == "stop_radio") { audio::radioStop(); ui::fermerCarte(); }
     else if (id == "test_son") testSon = true;
     else if (id.startsWith("spot:")) {
+      sonUi("clic");
       if (WiFi.status() != WL_CONNECTED) { ui::spotifyEtat("", "", false, "Il me faut Internet"); return; }
       JsonDocument d; d["action"] = "spotify_commande"; d["c"] = id.substring(5); envoyer(d);
     }
@@ -921,6 +959,9 @@ void setup() {
     envoyer(d);
   };
   ui::titreMusique = audio::titreRadio;
+  fileSonsUi = xQueueCreate(6, sizeof(const char *));
+  xTaskCreatePinnedToCore(tacheSonsUi, "sons", 3072, nullptr, 1, nullptr, 0);
+  ui::surSon = sonUi;
   cerveau::surEcole = [](int minutes) {
     if (minutes <= 0) return;
     ecoleMinutesDemande = minutes;

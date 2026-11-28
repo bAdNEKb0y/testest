@@ -36,6 +36,7 @@ void (*surBouton)(const String &) = nullptr;
 void (*surCase)(const String &, bool) = nullptr;
 void (*surRevision)(const String &, bool) = nullptr;
 String (*titreMusique)() = nullptr;
+void (*surSon)(const char *) = nullptr;
 int recordTables = 0;
 int pasJour = 0, objectifPas = 6000;
 float bruitDb = 0, bulleX = 0, bulleY = 0;
@@ -328,7 +329,7 @@ static uint32_t pcDebut = 0; static int pcRes = 0, pcLances = 0;
 // roue
 static std::vector<String> rOptions; static int rGagnant = 0; static uint32_t rDebut = 0; static float rDepart = 0, rFin = 0;
 static const uint16_t ROUE_C[] = {0xFA6F, 0xFD20, 0xFEA0, 0x4F50, 0x3D7F, 0x8A7F, 0xE8EC, 0x1DCA};
-void ui::piece(int resultat) { VERROU; pcRes = resultat < 0 ? (int)(esp_random() & 1) : resultat; pcDebut = millis(); pcLances++; }
+void ui::piece(int resultat) { VERROU; pcRes = resultat < 0 ? (int)(esp_random() & 1) : resultat; pcDebut = millis(); pcLances++; if (ui::surSon) ui::surSon("lance"); }
 void ui::roue(const std::vector<String> &options, int gagnant) {
   VERROU;
   rOptions = options; if (rOptions.size() < 2) rOptions = {"Oui", "Non"};
@@ -401,7 +402,7 @@ static void posApp(int i, float &x, float &y, float &s) {   // position et taill
   x = CENTRE + dx * k; y = CENTRE + dy * k;
 }
 static float grilleMax() { int rangs = (NB_APPS + 6) / 7 * 2; return std::max(0, (rangs - 1) * 86 - 226); }
-static void ouvrirGrille() { grille = true; grilleDefil = 0; grilleVit = 0; grilleAction = millis(); }
+static void ouvrirGrille() { if (!grille && ui::surSon) ui::surSon("grille"); grille = true; grilleDefil = 0; grilleVit = 0; grilleAction = millis(); }
 static String photoTxt;
 static uint32_t photoAttenteDepuis = 0, photoDepuis = 0;
 static bool photoPlan = false, photoEpingle = false;
@@ -876,6 +877,7 @@ static void tape(int x, int y) {
     tabDernier = i == tabBonne ? 1 : 0;
     tabFlash = mm;
     if (tabDernier) tabScore++; else tabErreurs++;
+    if (ui::surSon) ui::surSon(tabDernier ? "bon" : "faux");
     tabQuestion();
     return;
   }
@@ -923,6 +925,7 @@ static void tape(int x, int y) {
     if (rfEtat == 1) { rfEtat = 4; rfChange = mm; return; }   // trop tôt !
     if (rfEtat == 2) {
       rfTemps = mm - rfVert; rfEtat = 3; rfChange = mm; rfEssais++; rfTotal += rfTemps;
+      if (ui::surSon) ui::surSon("ding");
       if (!ui::recordReflexes || (int)rfTemps < ui::recordReflexes) { ui::recordReflexes = rfTemps; if (ui::surBouton) ui::surBouton("record_reflexes"); }
     }
     return;
@@ -1020,6 +1023,7 @@ void ui::toucher(int x, int y, bool presse, uint32_t t) {
         float r = 38 * s + 4;
         if ((x - ax) * (x - ax) + (y - ay) * (y - ay) <= r * r || (xDeb - ax) * (xDeb - ax) + (yDeb - ay) * (yDeb - ay) <= r * r) {
           grille = false;
+          if (ui::surSon) ui::surSon("ouvrir");
           if (ui::surBouton) ui::surBouton(String(APPS[i].phrase[0] ? "appq:" : "appl:") + (APPS[i].phrase[0] ? APPS[i].phrase : APPS[i].id));
           return;
         }
@@ -2005,6 +2009,8 @@ void ui::dessiner(uint32_t m) {
       g->fillEllipse(CENTRE, cy + 4, rx, 78, 0x8320);
       g->fillEllipse(CENTRE, cy, rx, 78, or1);
       if (rx > 20) g->drawEllipse(CENTRE, cy, rx * 0.82f, 64, or2);
+      static uint32_t pcSonne = 0;
+      if (t >= 1 && pcDebut && pcSonne != pcDebut) { pcSonne = pcDebut; if (ui::surSon) ui::surSon("ding"); }
       if (t >= 1 && pcDebut) {
         texteCentre(F_TITRE, pcRes ? "FACE" : "PILE", CENTRE, cy + 12, 0x4A40);
         texteCentre(F_FORT, pcRes ? "Face !" : "Pile !", CENTRE, top + 250, BLANC);
@@ -2032,6 +2038,14 @@ void ui::dessiner(uint32_t m) {
       }
       g->fillCircle(cx, cy, 14, BLANC);
       g->fillTriangle(cx - 12, cy - rr - 14, cx + 12, cy - rr - 14, cx, cy - rr + 10, BLANC);
+      // tic à chaque case qui passe sous la flèche, puis un petit air quand elle s'arrête
+      static int rCase = -1; static uint32_t rSonne = 0;
+      if (rDebut && t < 1) {
+        float sous = fmodf(270 - a0, 360.f); if (sous < 0) sous += 360;
+        int c = (int)(sous / s);
+        if (c != rCase) { rCase = c; if (ui::surSon) ui::surSon("tic"); }
+      }
+      if (rDebut && t >= 1 && rSonne != rDebut) { rSonne = rDebut; if (ui::surSon) ui::surSon("gagne"); }
       if (rDebut && t >= 1) {
         String w = rOptions[rGagnant];
         int lw = std::min(300, largeur(F_FORT, w) + 36);
