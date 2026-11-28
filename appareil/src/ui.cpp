@@ -40,6 +40,8 @@ int recordTables = 0;
 int pasJour = 0, objectifPas = 6000;
 float bruitDb = 0, bulleX = 0, bulleY = 0;
 int recordReflexes = 0;
+int metroBpm = 90; volatile bool metroMarche = false; volatile uint32_t metroBattue = 0; volatile int metroNum = 0;
+volatile float accordFreq = 0;
 void (*surImage)(const String &, const String &) = nullptr;
 uint16_t *(*tampon)() = nullptr;
 void (*surZoom)(int) = nullptr;
@@ -295,7 +297,36 @@ static String spTitre, spArtiste, spInfo;
 static bool spJoue = false;
 static uint32_t spAppui = 0, spAime = 0; static int spDernier = -1;
 static float spAngle = 0;
-void ui::spotifyEtat(const String &titre, const String &artiste, bool joue, const String &info) { VERROU; spTitre = titre; spArtiste = artiste; spJoue = joue; spInfo = info; miseSale = true; }
+// pile ou face
+static uint32_t pcDebut = 0; static int pcRes = 0, pcLances = 0;
+// roue
+static std::vector<String> rOptions; static int rGagnant = 0; static uint32_t rDebut = 0; static float rDepart = 0, rFin = 0;
+static const uint16_t ROUE_C[] = {0xFA6F, 0xFD20, 0xFEA0, 0x4F50, 0x3D7F, 0x8A7F, 0xE8EC, 0x1DCA};
+void ui::piece(int resultat) { VERROU; pcRes = resultat < 0 ? (int)(esp_random() & 1) : resultat; pcDebut = millis(); pcLances++; }
+void ui::roue(const std::vector<String> &options, int gagnant) {
+  VERROU;
+  rOptions = options; if (rOptions.size() < 2) rOptions = {"Oui", "Non"};
+  if (rOptions.size() > 8) rOptions.resize(8);
+  rGagnant = gagnant < 0 || gagnant >= (int)rOptions.size() ? (int)(esp_random() % rOptions.size()) : gagnant;
+  float s = 360.f / rOptions.size();
+  rDepart = fmodf(rFin, 360.f);
+  float fin = 270 - (rGagnant + 0.5f) * s + ((int)(esp_random() % 60) - 30) / 100.f * s;   // un peu de jeu dans la case
+  while (fin < rDepart + 360 * 5) fin += 360;
+  rFin = fin; rDebut = millis();
+}
+static const char *NOTES_FR[] = {"Do", "Do#", "Ré", "Ré#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si"};
+static String spImage, spPochId; static uint16_t *spPoch = nullptr; static int spPW = 0, spPH = 0;
+void ui::spotifyEtat(const String &titre, const String &artiste, bool joue, const String &info, const String &image) {
+  VERROU; spTitre = titre; spArtiste = artiste; spJoue = joue; spInfo = info; spImage = image;
+  if (!image.length() && spPoch) { free(spPoch); spPoch = nullptr; spPochId = ""; }
+}
+String ui::spotifyImageVoulue() { VERROU; return spImage; }
+void ui::spotifyPochette(const String &id, uint16_t *px, int w, int h) {
+  VERROU;
+  if (id != spImage) { free(px); return; }   // arrivée trop tard : le titre a changé
+  if (spPoch) free(spPoch);
+  spPoch = px; spPW = w; spPH = h; spPochId = id;
+}
 void ui::spotifyJoue(bool joue) { VERROU; spJoue = joue; }
 bool ui::carteEst(const char *type) { VERROU; return carte && carteVisible && carte->type == type; }
 static String choixFait;
@@ -308,7 +339,8 @@ static const App APPS[] = {
   {"agenda", "Agenda", 0xFA6F, "Montre mon agenda"}, {"radio", "Radio", 0xA45F, "Mets la radio"}, {"musique", "Musique", 0x1EEA, "Mets de la musique sur Spotify"},
   {"lampe", "Lampe", 0xFEA0, ""}, {"respiration", "Respirer", 0x5DDF, ""}, {"pas", "Pas", 0x07FF, ""},
   {"sport", "Sport", 0xFB08, "Lance une séance de sport de 10 minutes"}, {"dessin", "Dessin", 0xF81F, ""}, {"tables", "Tables", 0x47E8, ""},
-  {"spotify", "Spotify", 0x1DCA, ""}, {"reflexes", "Réflexes", 0xFFE0, ""}, {"quiz", "Quiz", 0x8A7F, "Fais-moi un quiz"}, {"blindtest", "Blind test", 0xE8EC, "Lance un blind test"},
+  {"spotify", "Spotify", 0x1DCA, ""}, {"accordeur", "Accordeur", 0x2C5F, ""}, {"metronome", "Métronome", 0xB2A6, ""},
+  {"piece", "Pile ou face", 0xE4C0, ""}, {"roue", "Roue", 0xE8EC, "Fais tourner la roue de la chance"}, {"reflexes", "Réflexes", 0xFFE0, ""}, {"quiz", "Quiz", 0x8A7F, "Fais-moi un quiz"}, {"blindtest", "Blind test", 0xE8EC, "Lance un blind test"},
   {"bruit", "Bruit", 0x6B4D, ""}, {"niveau", "Niveau", 0x2E8A, ""}, {"actu", "Actu", 0xC618, "Quoi de neuf aujourd'hui ?"},
   {"traduire", "Traduire", 0x34DF, "Je veux traduire une phrase"}, {"plan", "Plan", 0x2D6B, "Montre-moi la carte autour de moi"}, {"habitudes", "Habitudes", 0x07EF, "Montre mes habitudes"},
   {"defi", "Défi", 0xFCC0, "C'est quoi le défi du jour ?"}, {"des", "Dés", 0xF2A0, "Lance un dé"}, {"calcul", "Calculatrice", 0x8C71, ""}, {"cadran", "Cadrans", 0x3A9F, ""},
@@ -712,6 +744,9 @@ void ui::montrerCarte(Carte *c) {
   if (c->type == "respiration") respDebut = 0;
   if (c->type == "sport") ui::sport();
   if (c->type == "reflexes") { rfEtat = 0; rfEssais = rfTotal = 0; }
+  if (c->type == "piece") pcDebut = 0;
+  if (c->type == "roue" && !rDebut) { rOptions = {"Oui", "Non", "Peut-être", "Demain"}; }
+  if (c->type == "metronome") { metroMarche = false; metroNum = 0; }
   if (c->type == "bruit") bruitMax = 0;
   if (c->type == "blindtest") {
     if (millis() - btDebut > 15 * 60000) btScore = btTours = 0;   // nouvelle partie
@@ -811,6 +846,16 @@ static void tape(int x, int y) {
     else if (sportDebut) sportPause = millis();
     return;
   }
+  if (carte->type == "metronome") {
+    int top = HAUT_CARTE;
+    if (y > top + 218) { ui::metroMarche = !ui::metroMarche; ui::metroNum = 0; ui::metroBattue = 0; return; }
+    if (x < CENTRE - 70) ui::metroBpm = std::max(30, ui::metroBpm - (ui::metroBpm > 120 ? 10 : 5));
+    else if (x > CENTRE + 70) ui::metroBpm = std::min(240, ui::metroBpm + (ui::metroBpm >= 120 ? 10 : 5));
+    return;
+  }
+  if (carte->type == "accordeur") return;
+  if (carte->type == "piece") { if (millis() - pcDebut > 1700) ui::piece(); return; }
+  if (carte->type == "roue") { if (millis() - rDebut > 4300) { std::vector<String> o = rOptions; ui::roue(o, -1); } return; }
   if (carte->type == "spotify") {   // ⏮ ⏯ ⏭ ♥
     int top = HAUT_CARTE;
     if (y > top + 205 && y < top + 275) {
@@ -1529,6 +1574,10 @@ static void iconeApp(const char *id, int cx, int cy, float r) {
   else if (i == "des") { Rr(-13, -13, 26, 26); C(-6, -6, 3, true); C(6, 6, 3, true); C(0, 0, 3, true); }
   else if (i == "wifi_invite") { for (int a = 0; a < 3; a++) g->fillArc(cx, cy + 10 * k, (8 + a * 7) * k, (5 + a * 7) * k, 225, 315, BLANC); C(0, 10, 3, true); }
   else if (i == "aide") { C(0, 0, 17); if (k > 0.7f) texteCentre(F_FORT, "?", cx, cy + 8 * k, BLANC); else texteCentre(F_PETIT, "?", cx, cy + 5, BLANC); }
+  else if (i == "metronome") { g->fillTriangle(cx - 14 * k, cy + 16 * k, cx + 14 * k, cy + 16 * k, cx, cy - 18 * k, BLANC); g->drawLine(cx, cy + 8 * k, cx + 10 * k, cy - 14 * k, APPS[0].c); g->fillCircle(cx + 6 * k, cy - 6 * k, 3 * k, APPS[0].c); }
+  else if (i == "accordeur") { g->fillRect(cx - 9 * k, cy - 18 * k, 4 * k, 20 * k, BLANC); g->fillRect(cx + 5 * k, cy - 18 * k, 4 * k, 20 * k, BLANC); g->fillRoundRect(cx - 9 * k, cy - 2 * k, 18 * k, 6 * k, 3 * k, BLANC); g->fillRect(cx - 2 * k, cy + 2 * k, 4 * k, 16 * k, BLANC); }
+  else if (i == "piece") { C(0, 0, 17); g->drawCircle(cx, cy, 12 * k, 0xE4C0); if (k > 0.7f) texteCentre(F_PETIT, "1", cx, cy + 5, 0xE4C0); }
+  else if (i == "roue") { for (int a = 0; a < 6; a++) g->fillArc(cx, cy, 18 * k, 0, a * 60, a * 60 + 60, a % 2 ? BLANC : 0xFBEF); g->fillCircle(cx, cy, 3 * k, APPS[0].c); }
   else if (i == "spotify") { for (int a = 0; a < 3; a++) g->fillArc(cx, cy + (8 + a * 2) * k, (22 - a * 6) * k, (19 - a * 6) * k, 220, 320, NOIR); }
   else if (i == "calcul") { Rr(-14, -17, 28, 34); Rr(-9, -12, 18, 8, true); for (int a = 0; a < 3; a++) for (int b = 0; b < 2; b++) C(-6 + a * 6, 3 + b * 7, 2, true); }
   else if (i == "cadran") { C(0, 0, 17); L(0, 0, 0, -10); L(0, 0, 9, 0); for (int a = 0; a < 4; a++) { float an = a * 1.5708f; C(cosf(an) * 13, sinf(an) * 13, 1.5f, true); } }
@@ -1624,7 +1673,7 @@ void ui::dessiner(uint32_t m) {
   }
   // fermeture automatique quand on ne s'en sert plus
   if (carte && carteVisible && !appui && act != A_PARLE && act != A_ECOUTE && act != A_REFLECHIT) {
-    bool garde = carte->type == "config" || carte->type == "test" || carte->type == "dessin" || carte->type == "minuteur" || carte->type == "lampe" || carte->type == "respiration" || (carte->type == "chrono" && chronoMarche) || carte->type == "tables" || carte->type == "blindtest" || carte->type == "pas" || carte->type == "bruit" || carte->type == "niveau" || carte->type == "reflexes" || carte->type == "calcul" || carte->type == "spotify" || (carte->type == "sport" && sportEtape < (int)carte->pages.size());
+    bool garde = carte->type == "config" || carte->type == "test" || carte->type == "dessin" || carte->type == "minuteur" || carte->type == "lampe" || carte->type == "respiration" || (carte->type == "chrono" && chronoMarche) || carte->type == "tables" || carte->type == "blindtest" || carte->type == "pas" || carte->type == "bruit" || carte->type == "niveau" || carte->type == "reflexes" || carte->type == "calcul" || carte->type == "spotify" || carte->type == "metronome" || carte->type == "accordeur" || carte->type == "piece" || carte->type == "roue" || (carte->type == "sport" && sportEtape < (int)carte->pages.size());
     uint32_t delai = garde ? 0 : (carte->type == "heure" ? 25000 : 60000);
     if (delai && m - derniereAction > delai) carteVisible = false;
   }
@@ -1818,22 +1867,128 @@ void ui::dessiner(uint32_t m) {
       g->fillCircle(px, py, 18, attenue(c, 0.85f)); g->fillCircle(px - 5, py - 6, 5, BLANC);
       char t[24]; snprintf(t, sizeof t, "%d,%d°", (int)ang, (int)(ang * 10) % 10);
       texteCentre(F_TITRE, droit ? String("C'est droit !") : String(t), CENTRE, top + 258, droit ? 0x4F50 : BLANC);
+    } else if (carte->type == "metronome") {
+      uint32_t ib = 60000 / std::max(30, metroBpm);
+      float f = metroMarche && metroBattue ? clampf(1.f - (m - metroBattue) / (float)std::min<uint32_t>(ib, 300), 0, 1) : 0;
+      bool fort = metroNum % 4 == 0;
+      uint16_t cb = fort ? 0xFD20 : accent;
+      g->fillCircle(CENTRE, top + 118, 74 + f * 8, f > 0 ? attenue(cb, 0.25f + 0.5f * f) : 0x10A2);
+      g->fillCircle(CENTRE, top + 118, 66, FOND_CARTE);
+      texteCentre(F_TEMP, String(metroBpm), CENTRE, top + 138, BLANC);
+      const char *nom = metroBpm < 60 ? "Lento" : metroBpm < 76 ? "Adagio" : metroBpm < 108 ? "Andante" : metroBpm < 120 ? "Moderato" : metroBpm < 168 ? "Allegro" : "Presto";
+      texteCentre(F_PETIT, String("BPM · ") + nom, CENTRE, top + 166, GRIS_CLAIR);
+      texteCentre(F_SOUS, "Métronome", CENTRE, top + 28, accent);
+      for (int i = 0; i < 2; i++) {   // − et +
+        int bx = i ? CENTRE + 118 : CENTRE - 118, by = top + 118;
+        g->fillCircle(bx, by, 26, 0x2124);
+        g->fillRect(bx - 10, by - 2, 20, 4, BLANC);
+        if (i) g->fillRect(bx - 2, by - 10, 4, 20, BLANC);
+      }
+      for (int i = 0; i < 4; i++) g->fillCircle(CENTRE - 33 + i * 22, top + 198, 6, metroMarche && metroNum % 4 == i ? (i ? accent : 0xFD20) : 0x2945);
+      g->fillRoundRect(CENTRE - 90, top + 222, 180, 50, 25, metroMarche ? 0x52AA : accent);
+      texteCentre(F_FORT, metroMarche ? "Stop" : "Démarrer", CENTRE, top + 254, metroMarche ? BLANC : NOIR);
+    } else if (carte->type == "accordeur") {
+      float fr = accordFreq;
+      texteCentre(F_SOUS, "Accordeur", CENTRE, top + 28, accent);
+      // demi-cercle gradué de -50 à +50 cents
+      int cx = CENTRE, cy = top + 200, rr = 150;
+      g->fillArc(cx, cy, rr, rr - 6, 200, 340, 0x2945);
+      g->fillArc(cx, cy, rr, rr - 10, 266, 274, 0x4F50);
+      if (fr > 20) {
+        float midi = 69 + 12 * log2f(fr / 440.f);
+        int n = (int)lroundf(midi); float cents = (midi - n) * 100;
+        bool juste = fabsf(cents) < 5;
+        uint16_t c = juste ? 0x4F50 : fabsf(cents) < 15 ? 0xFEA0 : 0xFA6F;
+        float a = (270 + clampf(cents, -50, 50) * 1.4f) * PI / 180;
+        for (int e = -1; e <= 1; e++) g->drawLine(cx + e + cosf(a) * (rr - 46), cy + sinf(a) * (rr - 46), cx + e + cosf(a) * (rr - 14), cy + sinf(a) * (rr - 14), c);
+        g->fillCircle(cx + cosf(a) * (rr - 14), cy + sinf(a) * (rr - 14), 6, c);
+        String nom = String(NOTES_FR[((n % 12) + 12) % 12]);
+        texteCentre(F_TEMP, nom, CENTRE, top + 136, c);
+        char hz[16]; snprintf(hz, sizeof hz, "%.1f Hz", fr);
+        String sHz = hz; sHz.replace(".", ",");
+        texteCentre(F_PETIT, sHz + "  ·  octave " + String(n / 12 - 1), CENTRE, top + 164, GRIS_CLAIR);
+        texteCentre(F_FORT, juste ? "Juste !" : cents < 0 ? "Trop bas : serre" : "Trop haut : desserre", CENTRE, top + 236, c);
+        static const float CORDES[] = {82.41f, 110.f, 146.83f, 196.f, 246.94f, 329.63f};
+        static const char *NOMS[] = {"6 · Mi grave", "5 · La", "4 · Ré", "3 · Sol", "2 · Si", "1 · Mi aigu"};
+        int best = 0; for (int i = 1; i < 6; i++) if (fabsf(log2f(fr / CORDES[i])) < fabsf(log2f(fr / CORDES[best]))) best = i;
+        if (fabsf(1200 * log2f(fr / CORDES[best])) < 120) texteCentre(F_PETIT, String("Corde ") + NOMS[best], CENTRE, top + 262, GRIS);
+      } else {
+        texteCentre(F_TITRE, "Joue une corde", CENTRE, top + 120, BLANC);
+        texteCentre(F_TEXTE, "Guitare, ukulélé, voix...", CENTRE, top + 150, GRIS_CLAIR);
+        texteCentre(F_PETIT, "Approche l'instrument de moi", CENTRE, top + 236, GRIS);
+      }
+    } else if (carte->type == "piece") {
+      uint32_t e = pcDebut ? m - pcDebut : 99999;
+      float t = clampf(e / 1600.f, 0, 1);
+      float tours = 7 + pcRes * 0.5f;               // un demi-tour de plus pour « face »
+      float ang = (1 - powf(1 - t, 3)) * tours * 2 * PI;
+      float h = (sinf(t * PI) * 60);                // la pièce saute
+      int cy = top + 128 - (int)h;
+      float lx = fabsf(cosf(ang));
+      bool dos = cosf(ang) < 0;
+      if (!pcDebut) { lx = 1; dos = false; }
+      int rx = std::max(3, (int)(78 * lx));
+      uint16_t or1 = dos ? 0xCC80 : 0xFE60, or2 = dos ? 0xA3A0 : 0xE4C0;
+      g->fillEllipse(CENTRE, cy + 4, rx, 78, 0x8320);
+      g->fillEllipse(CENTRE, cy, rx, 78, or1);
+      if (rx > 20) g->drawEllipse(CENTRE, cy, rx * 0.82f, 64, or2);
+      if (t >= 1 && pcDebut) {
+        texteCentre(F_TITRE, pcRes ? "FACE" : "PILE", CENTRE, cy + 12, 0x4A40);
+        texteCentre(F_FORT, pcRes ? "Face !" : "Pile !", CENTRE, top + 250, BLANC);
+        texteCentre(F_PETIT, "touche pour relancer", CENTRE, top + 272, GRIS);
+      } else if (!pcDebut) {
+        texteCentre(F_TITRE, "?", CENTRE, cy + 12, 0x4A40);
+        texteCentre(F_FORT, "Touche pour lancer", CENTRE, top + 250, BLANC);
+      }
+      texteCentre(F_SOUS, "Pile ou face", CENTRE, top + 28, accent);
+    } else if (carte->type == "roue") {
+      int n = rOptions.size(); if (n < 2) { rOptions = {"Oui", "Non"}; n = 2; }
+      uint32_t e = rDebut ? m - rDebut : 99999;
+      float t = clampf(e / 4200.f, 0, 1);
+      float a0 = rDebut ? rDepart + (rFin - rDepart) * (1 - powf(1 - t, 4)) : 0;
+      int cx = CENTRE, cy = top + 142, rr = 118;
+      float s = 360.f / n;
+      for (int i = 0; i < n; i++) {
+        float d = fmodf(a0 + i * s, 360.f); if (d < 0) d += 360;
+        g->fillArc(cx, cy, rr, 0, d, d + s, ROUE_C[i % 8]);
+      }
+      for (int i = 0; i < n; i++) {
+        float mid = (a0 + (i + 0.5f) * s) * PI / 180;
+        String l = rOptions[i]; if (l.length() > 9) l = l.substring(0, 8) + ".";
+        texteCentre(n > 5 ? F_PETIT : F_TEXTE, l, cx + cosf(mid) * rr * 0.6f, cy + sinf(mid) * rr * 0.6f + 6, NOIR);
+      }
+      g->fillCircle(cx, cy, 14, BLANC);
+      g->fillTriangle(cx - 12, cy - rr - 14, cx + 12, cy - rr - 14, cx, cy - rr + 10, BLANC);
+      if (rDebut && t >= 1) {
+        String w = rOptions[rGagnant];
+        int lw = std::min(300, largeur(F_FORT, w) + 36);
+        g->fillRoundRect(CENTRE - lw / 2, cy - 22, lw, 44, 22, NOIR);
+        texteCentre(F_FORT, w, CENTRE, cy + 8, BLANC);
+      }
     } else if (carte->type == "spotify") {
       const uint16_t VERT = 0x1DCA;
-      texteCentre(F_SOUS, "Spotify", CENTRE, top + 30, VERT);
-      // disque qui tourne quand la musique joue
-      int dx = CENTRE, dy = top + 92;
+      // disque qui tourne quand la musique joue ; la pochette devant, le disque qui dépasse
+      static float spSortie = 0;
+      bool poch = spPoch && spPochId == spImage;
+      spSortie = approche(spSortie, poch && spJoue ? 1.f : 0.f, 5, dt);
+      int dx = poch ? CENTRE - 8 + (int)(spSortie * 40) : CENTRE, dy = top + (poch ? 94 : 88);
       if (spJoue) spAngle += dt * 2.2f;
-      g->fillCircle(dx, dy, 46, 0x10A2);
-      for (int k = 0; k < 3; k++) g->drawCircle(dx, dy, 22 + k * 8, 0x2945);
+      int rd = poch ? 52 : 46;
+      g->fillCircle(dx, dy, rd, 0x10A2);
+      for (int k = 0; k < 3; k++) g->drawCircle(dx, dy, rd - 24 + k * 8, 0x2945);
       g->fillCircle(dx, dy, 15, VERT);
       g->fillCircle(dx, dy, 3, NOIR);
-      g->fillCircle(dx + cosf(spAngle) * 36, dy + sinf(spAngle) * 36, 3, attenue(BLANC, 0.7f));
+      g->fillCircle(dx + cosf(spAngle) * (rd - 10), dy + sinf(spAngle) * (rd - 10), 3, attenue(BLANC, 0.7f));
+      if (poch) {
+        int px = CENTRE - spPW / 2 - (int)(spSortie * 20), py = dy - spPH / 2;
+        g->fillRect(px - 2, py - 2, spPW + 4, spPH + 4, NOIR);
+        g->draw16bitRGBBitmap(px, py, spPoch, spPW, spPH);
+      } else texteCentre(F_SOUS, "Spotify", CENTRE, top + 30, VERT);
       if (spTitre.length()) {
         auto l = couper(F_FORT, spTitre, 290, 1);
-        texteCentre(F_FORT, l.empty() ? spTitre : l[0], CENTRE, top + 166, BLANC);
+        texteCentre(F_FORT, l.empty() ? spTitre : l[0], CENTRE, top + 168, BLANC);
         auto la = couper(F_TEXTE, spArtiste, 290, 1);
-        texteCentre(F_TEXTE, la.empty() ? spArtiste : la[0], CENTRE, top + 192, GRIS_CLAIR);
+        texteCentre(F_TEXTE, la.empty() ? spArtiste : la[0], CENTRE, top + 193, GRIS_CLAIR);
       } else {   // rien ne joue : le message en entier (sur deux lignes)
         String a = spInfo.length() ? spInfo : String("Touche le bouton vert pour jouer");
         auto la = couper(F_TEXTE, a, 300, 2);

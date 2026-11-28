@@ -92,10 +92,53 @@ static void annulerMinuteurs() {
   sonnerie = false;
 }
 static volatile bool testSon = false;
+// hauteur d'une note (méthode YIN simplifiée) : renvoie la fréquence en Hz, 0 si rien de net
+static float hauteurNote(const float *x, int n, int taux) {
+  const int tMin = taux / 1100, tMax = std::min(n / 2, taux / 60);
+  static float d[400];
+  double e = 0; for (int i = 0; i < n; i++) e += x[i] * x[i];
+  if (sqrt(e / n) < 0.004) return 0;   // trop silencieux
+  int W = n - tMax;
+  float cumul = 0; d[0] = 1;
+  for (int t = 1; t <= tMax && t < 400; t++) {
+    float s = 0;
+    for (int i = 0; i < W; i++) { float v = x[i] - x[i + t]; s += v * v; }
+    cumul += s;
+    d[t] = cumul > 0 ? s * t / cumul : 1;
+  }
+  int best = -1;
+  for (int t = tMin; t < tMax - 1 && t < 399; t++) if (d[t] < 0.15f) { while (t + 1 < tMax && d[t + 1] < d[t]) t++; best = t; break; }
+  if (best < 0) return 0;
+  float a = d[best - 1], b = d[best], c = d[best + 1], den = a - 2 * b + c;
+  float tt = best + (fabsf(den) > 1e-6f ? 0.5f * (a - c) / den : 0);
+  return taux / tt;
+}
 static void tacheTest(void *) {
   static const int gamme[] = {523, 659, 784, 1047};
   while (true) {
     String tc = ui::typeCarte();
+    if (tc == "metronome") {   // un bip par temps, plus aigu sur le premier
+      if (!ui::metroMarche) { vTaskDelay(pdMS_TO_TICKS(40)); continue; }
+      uint32_t ib = 60000 / constrain(ui::metroBpm, 30, 240), mm = millis();
+      if (ui::metroBattue && mm - ui::metroBattue < ib) { vTaskDelay(pdMS_TO_TICKS(std::min<uint32_t>(ib - (mm - ui::metroBattue), 20))); continue; }
+      ui::metroNum = ui::metroBattue ? ui::metroNum + 1 : 0;
+      ui::metroBattue = ui::metroBattue ? ui::metroBattue + ib : mm;
+      if (millis() - ui::metroBattue > ib) ui::metroBattue = millis();   // rattrape un retard
+      audio::bip(ui::metroNum % 4 == 0 ? 1568 : 1046, 28, 0.35f);
+      continue;
+    }
+    if (tc == "accordeur" && !cerveau::occupe()) {
+      static float *ech = nullptr;
+      if (!ech) ech = (float *)ps_malloc(2048 * sizeof(float));
+      if (!ech) { vTaskDelay(pdMS_TO_TICKS(500)); continue; }
+      audio::lireMicro(ech, 2048);
+      float f = hauteurNote(ech, 2048, 16000);
+      static float lisse = 0; static int vides = 0;
+      if (f > 40 && f < 1100) { lisse = lisse > 0 && fabsf(f / lisse - 1) < 0.03f ? lisse * 0.6f + f * 0.4f : f; vides = 0; }
+      else if (++vides > 6) lisse = 0;   // la note s'est éteinte
+      ui::accordFreq = lisse;
+      continue;
+    }
     if (tc == "bruit" && !cerveau::occupe()) {   // sonomètre : estimation (le micro n'est pas étalonné)
       float db = audio::dbfsMicro(180) + 120 - (R.micro - 24);
       ui::bruitDb = constrain(db, 25.f, 115.f);
@@ -240,7 +283,7 @@ static void tacheRappels(void *) {
             JsonDocument r;
             if (code != 200 || deserializeJson(r, t.d, t.n)) ui::spotifyEtat("", "", false, "Pas de réponse du relais");
             else if (r["erreur"].is<const char *>()) ui::spotifyEtat("", "", false, r["erreur"] | "");
-            else ui::spotifyEtat(r["titre"] | "", r["artiste"] | "", r["joue"] | false, String(r["appareil"] | "").length() ? String("sur ") + (r["appareil"] | "") : String(""));
+            else ui::spotifyEtat(r["titre"] | "", r["artiste"] | "", r["joue"] | false, String(r["appareil"] | "").length() ? String("sur ") + (r["appareil"] | "") : String(""), r["image"] | "");
           }
         }
       } else {
@@ -250,6 +293,17 @@ static void tacheRappels(void *) {
       }
       delete fait;
       dernier = 0;
+    }
+    // pochette Spotify : téléchargée ici, à côté (pas dans la boucle de l'écran)
+    {
+      static String pochChargee;
+      String voulue = ui::spotifyImageVoulue();
+      if (voulue.length() && voulue != pochChargee && reseau::connecte()) {
+        pochChargee = voulue;
+        int w = 0, h = 0;
+        uint16_t *px = cerveau::imageRelais(voulue, "c", w, h);
+        if (px) ui::spotifyPochette(voulue, px, w, h);
+      }
     }
     if (rafraichirAgenda) { rafraichirAgenda = false; dernier = 0; }
     if (reseau::connecte() && R.serveur.length() && R.code.length() && (!dernier || millis() - dernier > 60000)) {
@@ -529,6 +583,8 @@ static void carteLocale(const String &quoi) {
   else if (quoi == "heure") carteHeure();
   else if (quoi == "apps") { ui::fermerCarte(); ui::applis(true); }
   else if (quoi == "calcul") carteJeu("calcul");
+  else if (quoi == "metronome" || quoi == "accordeur" || quoi == "piece") { audio::radioStop(); carteJeu(quoi == "metronome" ? "metronome" : quoi == "accordeur" ? "accordeur" : "piece"); }
+  else if (quoi == "roue") carteJeu("roue");
   else if (quoi == "spotify") {   // télécommande : on demande tout de suite ce qui joue
     if (!ui::carteOuverte() || !ui::carteEst("spotify")) carteJeu("spotify");
     JsonDocument d; d["action"] = "spotify_commande"; d["c"] = "etat"; envoyer(d);
@@ -925,6 +981,13 @@ void loop() {
     ui::horsLigne = !reseau::connecte();
   }
   if (demandeCode) { demandeCode = false; allumerEcran(); montrerCode(); }
+
+  // télécommande Spotify ouverte : on rafraîchit le titre toutes les 8 s (le morceau change tout seul)
+  static uint32_t dernierSpotify = 0;
+  if (m - dernierSpotify > 8000 && ui::carteEst("spotify") && reseau::connecte()) {
+    dernierSpotify = m;
+    JsonDocument d; d["action"] = "spotify_commande"; d["c"] = "etat"; envoyer(d);
+  }
 
   // minuterie de sommeil : la musique baisse doucement pendant 30 s puis s'arrête
   static uint32_t arretMusique = 0, arretPose = 0;

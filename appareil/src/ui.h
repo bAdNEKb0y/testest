@@ -69,8 +69,15 @@ namespace ui {
   extern int pasJour, objectifPas;
   extern float bruitDb, bulleX, bulleY;          // sonomètre (dB estimés), niveau à bulle (inclinaison en g)
   // télécommande Spotify (mise à jour par le relais)
-  void spotifyEtat(const String &titre, const String &artiste, bool joue, const String &info = "");
+  void spotifyEtat(const String &titre, const String &artiste, bool joue, const String &info = "", const String &image = "");
+  String spotifyImageVoulue();                                                  // id de la pochette à télécharger
+  void spotifyPochette(const String &id, uint16_t *px, int w, int h);           // la pochette arrive (ui la libère)
   void spotifyJoue(bool joue);
+  // métronome, accordeur, pile ou face, roue
+  extern int metroBpm; extern volatile bool metroMarche; extern volatile uint32_t metroBattue; extern volatile int metroNum;
+  extern volatile float accordFreq;                 // fréquence entendue (Hz), 0 = rien
+  void piece(int resultat = -1);                     // lance la pièce (0 pile, 1 face, -1 au hasard)
+  void roue(const std::vector<String> &options, int gagnant);
   extern int recordReflexes;                    // meilleur temps de réaction (ms)              // compteur de pas du jour
   void sport();                                 // (re)démarre la séance de sport de la carte ouverte                       // lance le jeu des tables (0 = toutes)
   extern void (*surImage)(const String &id, const String &legende);  // toucher une photo : la voir en grand

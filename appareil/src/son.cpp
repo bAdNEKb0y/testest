@@ -171,6 +171,19 @@ float audio::dbfsMicro(int ms) {
   double rms = n ? sqrt(e / n) : 0;
   return rms < 1 ? -90.f : std::max(-90.f, (float)(20.0 * log10(rms / 32768.0)));
 }
+void audio::lireMicro(float *mono, int n) {
+  radioStop();
+  xSemaphoreTakeRecursive(verrouI2S, portMAX_DELAY);
+  static int16_t brut[256 * 2];
+  int k = 0;
+  while (k < n) {
+    size_t lu = i2s.readBytes((char *)brut, sizeof brut);
+    if (!lu) break;
+    for (size_t j = 0; j + 1 < lu / 2 && k < n; j += 2) mono[k++] = (brut[j] + brut[j + 1]) * (0.5f / 32768.f);
+  }
+  while (k < n) mono[k++] = 0;
+  xSemaphoreGiveRecursive(verrouI2S);
+}
 float audio::niveauRadio() { return radioOn && lecteur && lecteur->isRunning() ? 1.f : 0.f; }
 
 bool audio::demarrer() {

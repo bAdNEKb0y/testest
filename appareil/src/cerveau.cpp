@@ -7,6 +7,7 @@
 #include <JPEGDEC.h>
 #include <WiFi.h>
 #include <vector>
+#include <mutex>
 
 namespace cerveau {
 void (*surMinuteur)(uint32_t, const String &) = nullptr;
@@ -133,7 +134,9 @@ static int dessinJpeg(JPEGDRAW *d) {
   for (int r = 0; r < h; r++) memcpy(imgPx + (d->y + r) * imgW + d->x, d->pPixels + r * d->iWidth, w * 2);
   return 1;
 }
+static std::recursive_mutex verrouJpeg;   // le décodeur sert à deux tâches (cerveau et télécommande)
 static void chargerImage(uint32_t carteId, const String &id) {
+  std::lock_guard<std::recursive_mutex> _j(verrouJpeg);
   Tampon t;
   int code = id.startsWith("p:") ? relais("plan", "GET", nullptr, nullptr, 0, t, 25000, "&t=p&id=" + id.substring(2))
                                  : relais("vignette", "GET", nullptr, nullptr, 0, t, 20000, "&id=" + id);
@@ -283,8 +286,14 @@ static void reflechir(const String &texte, uint32_t gen) {
     else if (type == "annuler_minuteurs" && cerveau::surAnnulerMinuteurs) cerveau::surAnnulerMinuteurs();
     else if (type == "carte" && cerveau::surCarteLocale) cerveau::surCarteLocale(a["quoi"] | "appareil");
     else if (type == "musique" && cerveau::surRadio) { radioApres = a["url"] | ""; radioNom = a["nom"] | "Radio"; blindTest = String(a["jeu"] | "") == "blindtest"; cerveau::minuterieMusique = (int)(a["arret"] | 0) > 0 ? (int)(a["arret"] | 0) : -1; }   // -1 : une nouvelle radio annule l'ancienne minuterie
+    else if (type == "roue") {   // la roue tourne et s'arrête sur le choix tiré par le relais
+      std::vector<String> o; for (JsonVariant v : a["options"].as<JsonArray>()) o.push_back(v.as<String>());
+      ui::roue(o, a["gagnant"] | -1);
+      if (cerveau::surCarteLocale) cerveau::surCarteLocale("roue");
+    }
+    else if (type == "piece") { if (cerveau::surCarteLocale) cerveau::surCarteLocale("piece"); ui::piece(a["resultat"] | -1); }
     else if (type == "arret_musique") cerveau::minuterieMusique = a["minutes"] | 0;
-    else if (type == "spotify") ui::spotifyEtat(a["titre"] | "", a["artiste"] | "", a["joue"] | false, String(a["appareil"] | "").length() ? String("sur ") + (a["appareil"] | "") : String(""));
+    else if (type == "spotify") ui::spotifyEtat(a["titre"] | "", a["artiste"] | "", a["joue"] | false, String(a["appareil"] | "").length() ? String("sur ") + (a["appareil"] | "") : String(""), a["image"] | "");
     else if (type == "stop_musique" && cerveau::surStopRadio) cerveau::surStopRadio();
     else if (type == "alarmes" && cerveau::surAlarmesChangees) cerveau::surAlarmesChangees();
     else if (type == "ecole" && cerveau::surEcole) cerveau::surEcole(a["minutes"] | 0);
@@ -388,6 +397,23 @@ static void tacheCerveau(void *) {
 }
 
 // ------------------------------------------------------------------ API
+// pochette d'album (ou autre petite image) : renvoie des pixels RGB565 à libérer avec free()
+uint16_t *cerveau::imageRelais(const String &id, const char *taille, int &w, int &h) {
+  std::lock_guard<std::recursive_mutex> _j(verrouJpeg);
+  Tampon t;
+  if (relais("vignette", "GET", nullptr, nullptr, 0, t, 20000, String("&t=") + taille + "&id=" + id) != 200 || t.n < 100) return nullptr;
+  if (!jpeg) jpeg = new JPEGDEC();
+  if (!jpeg->openRAM(t.d, t.n, dessinJpeg)) return nullptr;
+  imgW = jpeg->getWidth(); imgH = jpeg->getHeight();
+  if (imgW <= 0 || imgH <= 0 || imgW > 200 || imgH > 200) { jpeg->close(); return nullptr; }
+  imgPx = (uint16_t *)ps_malloc(imgW * imgH * 2);
+  if (!imgPx) { jpeg->close(); return nullptr; }
+  jpeg->setPixelType(RGB565_LITTLE_ENDIAN);
+  jpeg->decode(0, 0, 0);
+  jpeg->close();
+  uint16_t *px = imgPx; imgPx = nullptr; w = imgW; h = imgH;
+  return px;
+}
 void cerveau::demarrer() {
   fileDemandes = xQueueCreate(4, sizeof(Demande *));
   fileSons = xQueueCreate(24, sizeof(Son *));
