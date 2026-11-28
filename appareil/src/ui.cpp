@@ -54,6 +54,27 @@ bool invite = false;
 
 // ------------------------------------------------------------------ outils
 static Arduino_GFX *g = nullptr;
+// arc plein dessiné en triangles : bien plus rapide que fillArc (qui parcourt tout le carré du cercle à chaque appel)
+static void arcRapide(float cx, float cy, float r1, float r2, float a0, float a1, uint16_t c) {
+  if (r2 > r1) std::swap(r1, r2);
+  if (a1 < a0) std::swap(a0, a1);
+  if (a1 - a0 > 360) a1 = a0 + 360;
+  float pas = r1 > 120 ? 3.f : r1 > 40 ? 6.f : 12.f;
+  int n = std::max(1, (int)ceilf((a1 - a0) / pas));
+  float da = (a1 - a0) / n * (PI / 180.f), a = a0 * (PI / 180.f);
+  float co = cosf(a), si = sinf(a);
+  for (int i = 0; i < n; i++) {
+    float a2 = a + da, co2 = cosf(a2), si2 = sinf(a2);
+    int ox0 = lroundf(cx + co * r1), oy0 = lroundf(cy + si * r1), ox1 = lroundf(cx + co2 * r1), oy1 = lroundf(cy + si2 * r1);
+    if (r2 < 0.5f) g->fillTriangle(lroundf(cx), lroundf(cy), ox0, oy0, ox1, oy1, c);
+    else {
+      int ix0 = lroundf(cx + co * r2), iy0 = lroundf(cy + si * r2), ix1 = lroundf(cx + co2 * r2), iy1 = lroundf(cy + si2 * r2);
+      g->fillTriangle(ox0, oy0, ox1, oy1, ix1, iy1, c);
+      g->fillTriangle(ox0, oy0, ix1, iy1, ix0, iy0, c);
+    }
+    a = a2; co = co2; si = si2;
+  }
+}
 static std::recursive_mutex verrou;
 #define VERROU std::lock_guard<std::recursive_mutex> _v(verrou)
 
@@ -151,7 +172,7 @@ static void euro(const uint8_t *police, int x, int y, uint16_t couleur) {   // u
   int h = hauteurChiffre(police), r = h / 2, ep = std::max(2, h / 7);
   x += h / 5;   // l'espace avant le €
   int cx = x + r + 1, cy = y - r;
-  g->fillArc(cx, cy, r, r - ep, 45, 315, couleur);
+  arcRapide(cx, cy, r, r - ep, 45, 315, couleur);
   int bx = x - 1, bw = r + 2;
   g->fillRect(bx, cy - h / 6 - ep / 2, bw, ep, couleur);
   g->fillRect(bx, cy + h / 6 - ep / 2 + 1, bw - 2, ep, couleur);
@@ -1218,7 +1239,7 @@ static void visage(float cx, float cy, float s, uint32_t m) {
     if (!formeLisse(cx, by, w, h, std::min(w, h) / 2, attenue(c, 0.85f), 8 * s, 0.25f))
       g->fillRoundRect(cx - w / 2, by - h / 2, w, h, std::min(w, h) / 2, attenue(c, 0.85f));
   } else if (humeurActuelle == H_CONTENT || humeurActuelle == H_AMOUR) {
-    g->fillArc(cx, by - 30 * s, 34 * s, 28 * s, 30, 150, attenue(c, 0.8f));
+    arcRapide(cx, by - 30 * s, 34 * s, 28 * s, 30, 150, attenue(c, 0.8f));
   } else if (humeurActuelle == H_SURPRIS) {
     g->fillCircle(cx, by, 14 * s, attenue(c, 0.8f));
     g->fillCircle(cx, by, 8 * s, NOIR);
@@ -1233,7 +1254,7 @@ static void visage(float cx, float cy, float s, uint32_t m) {
 }
 
 static void anneau(float epaisseur, uint16_t c, float debut = 0, float fin = 360) {
-  g->fillArc(CENTRE, CENTRE, R - 1, R - 1 - epaisseur, debut, fin, c);
+  arcRapide(CENTRE, CENTRE, R - 1, R - 1 - epaisseur, debut, fin, c);
 }
 
 // ------------------------------------------------------------------ dessin : icônes météo
@@ -1482,7 +1503,7 @@ static void carteHeure(int base) {
   static const char *M[] = {"janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"};
   if (tm.tm_year >= 120) texteCentre(F_TEXTE, String(J[tm.tm_wday]) + " " + tm.tm_mday + " " + M[tm.tm_mon], CENTRE, base + 165, accent);
   // secondes en arc
-  g->fillArc(CENTRE, CENTRE, R - 4, R - 9, -90, -90 + tm.tm_sec * 6, attenue(accent, 0.5f));
+  arcRapide(CENTRE, CENTRE, R - 4, R - 9, -90, -90 + tm.tm_sec * 6, attenue(accent, 0.5f));
   if (nbMinuteurs) {
     char b[24];
     uint32_t s = minRestant / 1000;
@@ -1541,7 +1562,7 @@ static void dessinerVeille(uint32_t m, float a) {
     texteCentre(F_TEXTE, String(J3[tm.tm_wday]) + " " + tm.tm_mday, CENTRE + dx, 360 + dy, attenue(GRIS_CLAIR, a));
     if (meteoCode >= 0) texteCentre(F_PETIT, meteoTemp, CENTRE + dx, 386 + dy, attenue(GRIS, a));
     float f = tm.tm_sec / 60.f;
-    g->fillArc(CENTRE, CENTRE, R - 2, R - 5, -90, -90 + 360 * f, attenue(accent, 0.5f * a));
+    arcRapide(CENTRE, CENTRE, R - 2, R - 5, -90, -90 + 360 * f, attenue(accent, 0.5f * a));
     if (ui::horsLigne) g->fillCircle(CENTRE + dx, 420 + dy, 3, attenue(ROUGE, a));
     return;
   }
@@ -1569,7 +1590,7 @@ static void dessinerVeille(uint32_t m, float a) {
     snprintf(b, sizeof b, "%u:%02u", (unsigned)(sec / 60), (unsigned)(sec % 60));
     texteCentre(F_SOUS, minNom + "  " + b, CENTRE + dx, y + 4, attenue(accent, a));
     float f = clampf(minRestant / (float)minTotal, 0, 1);
-    g->fillArc(CENTRE, CENTRE, R - 1, R - 4, -90, -90 + 360 * f, attenue(accent, 0.6f * a));
+    arcRapide(CENTRE, CENTRE, R - 1, R - 4, -90, -90 + 360 * f, attenue(accent, 0.6f * a));
   }
   if (ui::batterieFaible) texteCentre(F_PETIT, "batterie faible", CENTRE + dx, 60 + dy, ROUGE);
   else if (ui::invite) texteCentre(F_PETIT, "mode invité", CENTRE + dx, 60 + dy, attenue(accent, 0.8f));
@@ -1615,14 +1636,14 @@ static void iconeApp(const char *id, int cx, int cy, float r) {
   else if (i == "habitudes") { C(0, 0, 15); L(-7, 0, -2, 6); L(-2, 6, 8, -6); }
   else if (i == "defi") { g->fillTriangle(cx, cy - 16 * k, cx - 6 * k, cy - 2 * k, cx + 6 * k, cy - 2 * k, BLANC); C(0, 4, 8, true); }
   else if (i == "des") { Rr(-13, -13, 26, 26); C(-6, -6, 3, true); C(6, 6, 3, true); C(0, 0, 3, true); }
-  else if (i == "wifi_invite") { for (int a = 0; a < 3; a++) g->fillArc(cx, cy + 10 * k, (8 + a * 7) * k, (5 + a * 7) * k, 225, 315, BLANC); C(0, 10, 3, true); }
+  else if (i == "wifi_invite") { for (int a = 0; a < 3; a++) arcRapide(cx, cy + 10 * k, (8 + a * 7) * k, (5 + a * 7) * k, 225, 315, BLANC); C(0, 10, 3, true); }
   else if (i == "aide") { C(0, 0, 17); if (k > 0.7f) texteCentre(F_FORT, "?", cx, cy + 8 * k, BLANC); else texteCentre(F_PETIT, "?", cx, cy + 5, BLANC); }
   else if (i == "metronome") { g->fillTriangle(cx - 14 * k, cy + 16 * k, cx + 14 * k, cy + 16 * k, cx, cy - 18 * k, BLANC); g->drawLine(cx, cy + 8 * k, cx + 10 * k, cy - 14 * k, APPS[0].c); g->fillCircle(cx + 6 * k, cy - 6 * k, 3 * k, APPS[0].c); }
   else if (i == "radar") { for (int a = 1; a <= 3; a++) g->drawCircle(cx, cy, a * 6 * k, 0x07E8); g->drawLine(cx, cy, cx + 13 * k, cy - 11 * k, BLANC); g->fillCircle(cx + 8 * k, cy + 6 * k, 3 * k, 0xFD20); }
   else if (i == "accordeur") { g->fillRect(cx - 9 * k, cy - 18 * k, 4 * k, 20 * k, BLANC); g->fillRect(cx + 5 * k, cy - 18 * k, 4 * k, 20 * k, BLANC); g->fillRoundRect(cx - 9 * k, cy - 2 * k, 18 * k, 6 * k, 3 * k, BLANC); g->fillRect(cx - 2 * k, cy + 2 * k, 4 * k, 16 * k, BLANC); }
   else if (i == "piece") { C(0, 0, 17); g->drawCircle(cx, cy, 12 * k, 0xE4C0); if (k > 0.7f) texteCentre(F_PETIT, "1", cx, cy + 5, 0xE4C0); }
-  else if (i == "roue") { for (int a = 0; a < 6; a++) g->fillArc(cx, cy, 18 * k, 0, a * 60, a * 60 + 60, a % 2 ? BLANC : 0xFBEF); g->fillCircle(cx, cy, 3 * k, APPS[0].c); }
-  else if (i == "spotify") { for (int a = 0; a < 3; a++) g->fillArc(cx, cy + (8 + a * 2) * k, (22 - a * 6) * k, (19 - a * 6) * k, 220, 320, NOIR); }
+  else if (i == "roue") { for (int a = 0; a < 6; a++) arcRapide(cx, cy, 18 * k, 0, a * 60, a * 60 + 60, a % 2 ? BLANC : 0xFBEF); g->fillCircle(cx, cy, 3 * k, APPS[0].c); }
+  else if (i == "spotify") { for (int a = 0; a < 3; a++) arcRapide(cx, cy + (8 + a * 2) * k, (22 - a * 6) * k, (19 - a * 6) * k, 220, 320, NOIR); }
   else if (i == "calcul") { Rr(-14, -17, 28, 34); Rr(-9, -12, 18, 8, true); for (int a = 0; a < 3; a++) for (int b = 0; b < 2; b++) C(-6 + a * 6, 3 + b * 7, 2, true); }
   else if (i == "cadran") { C(0, 0, 17); L(0, 0, 0, -10); L(0, 0, 9, 0); for (int a = 0; a < 4; a++) { float an = a * 1.5708f; C(cosf(an) * 13, sinf(an) * 13, 1.5f, true); } }
   else if (i == "pendu") { L(-12, 16, 6, 16); L(-8, 16, -8, -16); L(-8, -16, 10, -16); L(10, -16, 10, -10); C(10, -4, 5); L(10, 1, 10, 10); }
@@ -1750,7 +1771,7 @@ void ui::dessiner(uint32_t m) {
     }
     if (photoPlan) {
       // contour lumineux et repère qui pulse au centre
-      g->fillArc(CENTRE, CENTRE, R - 1, R - 4, 0, 360, attenue(accent, 0.7f));
+      arcRapide(CENTRE, CENTRE, R - 1, R - 4, 0, 360, attenue(accent, 0.7f));
       if (photoEpingle) {
         float ph = fmodf(m / 1400.f, 1.f);
         g->drawCircle(CENTRE, CENTRE, 10 + ph * 46, attenue(accent, 1 - ph));
@@ -1811,7 +1832,7 @@ void ui::dessiner(uint32_t m) {
       texteCentre(F_HORLOGE, b, CENTRE, top + 130, chronoMarche ? BLANC : GRIS_CLAIR);
       snprintf(b, sizeof b, ",%02u", (unsigned)(ms / 10 % 100));
       texteCentre(F_MOYEN, b, CENTRE, top + 180, accent);
-      if (chronoMarche) g->fillArc(CENTRE, CENTRE, R - 4, R - 9, -90, -90 + (ms % 60000) * 0.006f, attenue(accent, 0.6f));
+      if (chronoMarche) arcRapide(CENTRE, CENTRE, R - 4, R - 9, -90, -90 + (ms % 60000) * 0.006f, attenue(accent, 0.6f));
       texteCentre(F_SOUS, chronoMarche ? "touche pour mettre en pause" : (ms ? "touche pour reprendre" : "touche pour démarrer"), CENTRE, top + 222, GRIS);
       if (!chronoMarche && ms) {
         g->fillRoundRect(CENTRE - 100, 340, 200, 44, 22, 0x10A2);
@@ -1861,7 +1882,7 @@ void ui::dessiner(uint32_t m) {
         if (ecoule > 61000) texteCentre(F_PETIT, "touche pour rejouer", CENTRE, top + 262, GRIS);
       } else {
         float reste = (60000 - (float)ecoule) / 60000.f;
-        g->fillArc(CENTRE, CENTRE, R - 3, R - 9, -90, -90 + 360 * reste, reste < 0.2f ? 0xFA6F : attenue(accent, 0.8f));
+        arcRapide(CENTRE, CENTRE, R - 3, R - 9, -90, -90 + 360 * reste, reste < 0.2f ? 0xFA6F : attenue(accent, 0.8f));
         texte(F_SOUS, String("Score ") + tabScore, CENTRE - 104, top + 40, GRIS_CLAIR);
         String sec = String((60000 - ecoule) / 1000 + 1) + " s";
         texte(F_SOUS, sec, CENTRE + 104 - largeur(F_SOUS, sec), top + 40, reste < 0.2f ? 0xFA6F : GRIS_CLAIR);
@@ -1891,8 +1912,8 @@ void ui::dessiner(uint32_t m) {
       if (db > bruitMax) bruitMax = db;
       float f = clampf((db - 30) / 80.f, 0, 1);
       uint16_t c = db < 60 ? 0x4F50 : db < 80 ? 0xFD20 : 0xFA6F;
-      g->fillArc(CENTRE, CENTRE, R - 4, R - 14, 135, 405, 0x18E3);
-      if (f > 0.01f) g->fillArc(CENTRE, CENTRE, R - 4, R - 14, 135, 135 + 270 * f, c);
+      arcRapide(CENTRE, CENTRE, R - 4, R - 14, 135, 405, 0x18E3);
+      if (f > 0.01f) arcRapide(CENTRE, CENTRE, R - 4, R - 14, 135, 135 + 270 * f, c);
       texteCentre(F_SOUS, "Bruit autour de moi", CENTRE, top + 46, accent);
       texteCentre(F_TEMP, db > 1 ? String((int)lroundf(db)) : String("--"), CENTRE, top + 124, BLANC);
       texteCentre(F_TEXTE, "décibels (environ)", CENTRE, top + 156, GRIS_CLAIR);
@@ -1955,7 +1976,7 @@ void ui::dessiner(uint32_t m) {
         g->fillCircle(cx + cosf(a) * d, cy + sinf(a) * d, 4 + 8 * s.force * f, c);
         // arc sur le bord de l'écran, comme les jeux qui montrent les bruits de pas
         float deg = s.angle - 90;
-        g->fillArc(CENTRE, CENTRE, R - 3, R - 3 - (int)(6 + 10 * s.force * f), deg - 14, deg + 14, c);
+        arcRapide(CENTRE, CENTRE, R - 3, R - 3 - (int)(6 + 10 * s.force * f), deg - 14, deg + 14, c);
         if (s.t > plusRecent) { plusRecent = s.t; dernier = i; }
       }
       texteCentre(F_SOUS, "Radar sonore", CENTRE, top + 30, 0x07E8);
@@ -1969,8 +1990,8 @@ void ui::dessiner(uint32_t m) {
       texteCentre(F_SOUS, "Accordeur", CENTRE, top + 38, accent);
       // demi-cercle gradué de -50 à +50 cents
       int cx = CENTRE, cy = top + 200, rr = 150;
-      g->fillArc(cx, cy, rr, rr - 6, 200, 340, 0x2945);
-      g->fillArc(cx, cy, rr, rr - 10, 266, 274, 0x4F50);
+      arcRapide(cx, cy, rr, rr - 6, 200, 340, 0x2945);
+      arcRapide(cx, cy, rr, rr - 10, 266, 274, 0x4F50);
       if (fr > 20) {
         float midi = 69 + 12 * log2f(fr / 440.f);
         int n = (int)lroundf(midi); float cents = (midi - n) * 100;
@@ -2029,7 +2050,7 @@ void ui::dessiner(uint32_t m) {
       float s = 360.f / n;
       for (int i = 0; i < n; i++) {
         float d = fmodf(a0 + i * s, 360.f); if (d < 0) d += 360;
-        g->fillArc(cx, cy, rr, 0, d, d + s, ROUE_C[i % 8]);
+        arcRapide(cx, cy, rr, 0, d, d + s, ROUE_C[i % 8]);
       }
       for (int i = 0; i < n; i++) {
         float mid = (a0 + (i + 0.5f) * s) * PI / 180;
@@ -2131,8 +2152,8 @@ void ui::dessiner(uint32_t m) {
       }
     } else if (carte->type == "pas") {
       float f = clampf(pasJour / (float)std::max(1, objectifPas), 0, 1);
-      g->fillArc(CENTRE, CENTRE, R - 4, R - 12, 0, 360, 0x18E3);
-      if (f > 0.002f) g->fillArc(CENTRE, CENTRE, R - 4, R - 12, -90, -90 + 360 * f, f >= 1 ? 0x4F50 : accent);
+      arcRapide(CENTRE, CENTRE, R - 4, R - 12, 0, 360, 0x18E3);
+      if (f > 0.002f) arcRapide(CENTRE, CENTRE, R - 4, R - 12, -90, -90 + 360 * f, f >= 1 ? 0x4F50 : accent);
       texteCentre(F_SOUS, "Aujourd'hui", CENTRE, top + 50, accent);
       texteCentre(F_TEMP, String(pasJour), CENTRE, top + 128, BLANC);
       texteCentre(F_TEXTE, pasJour > 1 ? "pas" : "pas", CENTRE, top + 160, GRIS_CLAIR);
@@ -2176,8 +2197,8 @@ void ui::dessiner(uint32_t m) {
         uint32_t ecoulePhase = t - debutPhase;
         float f = clampf(ecoulePhase / (float)std::max<uint32_t>(1, dureePhase), 0, 1);
         uint16_t c = repos || etape < 0 ? 0x4F50 : accent;
-        g->fillArc(CENTRE, CENTRE, R - 4, R - 12, 0, 360, 0x18E3);
-        g->fillArc(CENTRE, CENTRE, R - 4, R - 12, -90, -90 + 360 * (1 - f), c);
+        arcRapide(CENTRE, CENTRE, R - 4, R - 12, 0, 360, 0x18E3);
+        arcRapide(CENTRE, CENTRE, R - 4, R - 12, -90, -90 + 360 * (1 - f), c);
         String haut = etape < 0 ? String("Prépare-toi") : repos ? String("Repos · ensuite") : String("Exercice ") + (etape + 1) + " / " + n;
         texteCentre(F_SOUS, haut, CENTRE, top + 46, c);
         String nom = etape < 0 ? carte->pages[0][0].t : repos ? carte->pages[etape + 1][0].t : carte->pages[etape][0].t;
@@ -2246,8 +2267,8 @@ void ui::dessiner(uint32_t m) {
     bool flecheBas = false;
     if (mxd > 6 && carte->type != "heure" && !transparente && tirage < 2) {
       auto arc = [&](float a, float b, uint16_t c) {
-        if (a < 0 && b > 0) { g->fillArc(CENTRE, CENTRE, R - 7, R - 11, a + 360, 359.9f, c); g->fillArc(CENTRE, CENTRE, R - 7, R - 11, 0, b, c); }
-        else g->fillArc(CENTRE, CENTRE, R - 7, R - 11, a < 0 ? a + 360 : a, b < 0 ? b + 360 : b, c);
+        if (a < 0 && b > 0) { arcRapide(CENTRE, CENTRE, R - 7, R - 11, a + 360, 359.9f, c); arcRapide(CENTRE, CENTRE, R - 7, R - 11, 0, b, c); }
+        else arcRapide(CENTRE, CENTRE, R - 7, R - 11, a < 0 ? a + 360 : a, b < 0 ? b + 360 : b, c);
       };
       float vue = BAS_VISIBLE - HAUT_CARTE, frac = vue / (vue + mxd), pos = clampf(defil / mxd, 0, 1);
       const float a0 = -22, a1 = 38, span = a1 - a0;
@@ -2329,7 +2350,7 @@ void ui::dessiner(uint32_t m) {
       float cible = 0.25f + 0.75f * fabsf(sinf(m * 0.004f + i * 0.7f) * sinf(m * 0.0023f + i * 1.9f));
       barres[i] = barres[i] * 0.7f + cible * 0.3f;
       float a = i * 7.5f;
-      g->fillArc(CENTRE, CENTRE, R - 2, R - 2 - (int)(3 + 14 * barres[i]), a, a + 4.5f, attenue(accent, 0.35f + 0.6f * barres[i]));
+      arcRapide(CENTRE, CENTRE, R - 2, R - 2 - (int)(3 + 14 * barres[i]), a, a + 4.5f, attenue(accent, 0.35f + 0.6f * barres[i]));
     }
   }
 
