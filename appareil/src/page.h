@@ -43,7 +43,7 @@ button.second{background:#1a222d;color:var(--t)}button.danger{background:#2a1416
 
 <section><h2>Cerveau</h2>
 <label>Adresse du relais</label><input id="serveur" placeholder="https://ton-site.fr/relay.php">
-<label>Code appareil (le même que $CODE_APPAREIL dans relay.php)</label>
+<label>Code appareil (le même que $CODE_APPAREIL dans relay-config.php)</label>
 <div class="ligne"><input id="code" placeholder="laisser vide pour ne pas changer" autocomplete="off"><button class="second" onclick="genCode()">Créer</button></div>
 <label>Personnalité</label><select id="style"><option value="pote">Le pote</option><option value="majordome">Le majordome</option><option value="sarcastique">Le sarcastique</option><option value="prof">Le prof</option><option value="coach">Le coach sportif</option><option value="zen">Le zen</option><option value="pirate">Le pirate</option></select>
 <p class="note">Astuce : double-clic sur le bouton BOOT pour changer de personnalité directement sur le boîtier.</p>
@@ -119,22 +119,22 @@ function post(u,b){return api(u,{method:'POST',headers:{'Content-Type':'applicat
 async function cmd(c){if(!c.trim())return;try{const r=await post('/api/commande',{c});toast(r.reponse||'OK')}catch(e){toast(e.message)}}
 let R={};
 function remplir(r){R=r;for(const k in r){const e=$(k);if(!e||k==='code')continue;if(e.type==='checkbox')e.checked=!!r[k];else e.value=r[k]}
- $('titre').textContent=r.nom||'Komi';$('code').placeholder=r.code_regle?'déjà réglé (laisser vide pour garder)':'colle ici le code de relay.php';
+ $('titre').textContent=r.nom||'Komi';$('code').placeholder=r.code_regle?'déjà réglé (laisser vide pour garder)':'colle ici le code de relay-config.php';
  $('reseaux').innerHTML='';(r.reseaux||[]).forEach(s=>{const d=document.createElement('div');d.className='res';const n=document.createElement('span');n.textContent=s;const b=document.createElement('button');b.className='danger';b.textContent='Oublier';b.onclick=()=>post('/api/wifi',{ssid:s,oublier:true}).then(remplir);d.append(n,b);$('reseaux').append(d)});
  ['debit','volume','micro','luminosite'].forEach(k=>{$('v'+k).textContent=$(k).value})}
 ['debit','volume','micro','luminosite'].forEach(k=>$(k).addEventListener('input',()=>$('v'+k).textContent=$(k).value));
 async function sauver(cles){const b={};cles.forEach(k=>{const e=$(k);if(e.type==='checkbox')b[k]=e.checked;else if(e.type==='range'||e.type==='number')b[k]=Number(e.value);else b[k]=e.value});
  if(cles.includes('code')&&!b.code)delete b.code;try{remplir(await post('/api/reglages',b));$('code').value='';toast('Enregistré ✓')}catch(e){toast(e.message)}}
 function genCode(){const a='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';let s='';const r=crypto.getRandomValues(new Uint8Array(24));r.forEach(x=>s+=a[x%a.length]);$('code').value=s;
- toast('Copie ce code dans relay.php ($CODE_APPAREIL) puis Enregistre')}
+ toast('Copie ce code dans relay-config.php ($CODE_APPAREIL) puis Enregistre')}
 async function tester(){$('tests').innerHTML='<div>Test en cours…</div>';try{const r=await api('/api/test');
  if(r.erreur){$('tests').innerHTML='';const d=document.createElement('div');d.className='ko';d.textContent=r.erreur;$('tests').append(d);return}
  $('tests').innerHTML='';(r.tests||[]).forEach(t=>{const d=document.createElement('div');const s=document.createElement('span');s.className=t.ok?'ok':'ko';s.textContent=(t.ok?'✓ ':'✗ ')+t.nom+' : '+t.detail;d.append(s);if(t.aide){const p=document.createElement('div');p.className='note';p.textContent=t.aide;d.append(p)}$('tests').append(d)})}
  catch(e){$('tests').textContent=e.message}}
-async function scan(){toast('Recherche…');const l=await api('/api/scan');const s=$('ssid');s.innerHTML='<option value="">— Choisir —</option>';l.sort((a,b)=>b.force-a.force).forEach(r=>{const o=document.createElement('option');o.value=r.ssid;o.textContent=r.ssid+(r.ouvert?' (ouvert)':'');s.append(o)})}
+async function scan(){toast('Recherche…');let l;try{l=await api('/api/scan')}catch(e){return toast('Recherche impossible, réessaie')}if(!Array.isArray(l))return toast('Aucun réseau trouvé');const s=$('ssid');s.innerHTML='<option value="">— Choisir —</option>';l.sort((a,b)=>b.force-a.force).forEach(r=>{const o=document.createElement('option');o.value=r.ssid;o.textContent=r.ssid+(r.ouvert?' (ouvert)':'');s.append(o)})}
 async function ajouterWifi(){const ssid=$('ssidm').value||$('ssid').value;if(!ssid)return toast('Choisis un réseau');try{remplir(await post('/api/wifi',{ssid,mdp:$('mdp').value}));$('mdp').value='';toast('Ajouté : il va essayer de s\'y connecter')}catch(e){toast(e.message)}}
 function maj(){const f=$('fichier').files[0];if(!f)return toast('Choisis le fichier komi-maj.bin');const x=new XMLHttpRequest();const fd=new FormData();fd.append('f',f);
- $('prog').hidden=false;x.upload.onprogress=e=>$('prog').value=e.loaded/e.total*100;x.onload=()=>toast(x.status==200?'Fini ! Il redémarre…':'Échec de la mise à jour');x.open('POST','/maj');x.send(fd)}
+ $('prog').hidden=false;x.upload.onprogress=e=>$('prog').value=e.loaded/e.total*100;x.onload=()=>{let m='Échec de la mise à jour';try{const j=JSON.parse(x.responseText);if(j.erreur)m=j.erreur}catch(e){}toast(x.status==200?'Fini ! Il redémarre…':m);$('prog').hidden=true};x.onerror=()=>toast('Connexion coupée : s\'il redémarre, c\'est bon signe. Sinon, réessaie.');x.open('POST','/maj');x.send(fd)}
 async function etat(){try{const e=await api('/api/etat');const c=[['Wi-Fi',e.wifi||'—'],['Adresse',e.ip||'—'],['Batterie',e.batterie],['Cerveau',e.cerveau],['Version',e.version],['Bluetooth',e.bluetooth]];
  $('etat').innerHTML='';c.forEach(([k,v])=>{const d=document.createElement('div');const b=document.createElement('b');b.textContent=k;d.append(b,document.createTextNode(v));$('etat').append(d)});
  $('sous').textContent=e.config?'Mode installation : ajoute ton Wi-Fi ci-dessous':'Réglages du boîtier'}catch(e){}}

@@ -1,8 +1,11 @@
 #include "reglages.h"
 #include <Preferences.h>
+#include <mutex>
 
 Reglages R;
 static Preferences P;
+// la page web, le Bluetooth et le boîtier peuvent sauver en même temps : un seul à la fois
+static std::recursive_mutex verrouReglages;
 
 uint16_t couleur565(uint32_t c) {
   uint8_t r = c >> 16, g = c >> 8, b = c;
@@ -10,6 +13,7 @@ uint16_t couleur565(uint32_t c) {
 }
 
 void chargerReglages() {
+  std::lock_guard<std::recursive_mutex> _v(verrouReglages);
   P.begin("nexxus", true);
   R.nom = P.getString("nom", R.nom);
   R.prenom = P.getString("prenom", R.prenom);
@@ -57,6 +61,7 @@ void chargerReglages() {
 }
 
 void sauverReglages() {
+  std::lock_guard<std::recursive_mutex> _v(verrouReglages);
   P.begin("nexxus", false);
   P.putString("nom", R.nom);
   P.putString("prenom", R.prenom);
@@ -105,7 +110,7 @@ void ajouterReseau(const String &ssid, const String &mdp) {
     if (r.ssid == ssid) { r.mdp = mdp; sauverReglages(); return; }
   R.reseaux.insert(R.reseaux.begin(), {ssid, mdp});
   if (R.reseaux.size() > 5) R.reseaux.resize(5);
-  sauverReglages();
+  sauverReglages();   // (les anciennes entrées en trop sont ignorées grâce à « nres »)
 }
 
 void oublierReseau(const String &ssid) {
@@ -114,8 +119,7 @@ void oublierReseau(const String &ssid) {
   sauverReglages();
 }
 
-void reinitialiserTout() {
-  P.begin("nexxus", false);
-  P.clear();
-  P.end();
+void reinitialiserTout() {   // retour usine : réglages, alarmes, records, pas, version vue
+  std::lock_guard<std::recursive_mutex> _v(verrouReglages);
+  for (const char *ns : {"nexxus", "alarmes", "jeux", "pas", "version"}) { Preferences p; if (p.begin(ns, false)) { p.clear(); p.end(); } }
 }
