@@ -1901,9 +1901,9 @@ void ui::dessiner(uint32_t m) {
       uint16_t cb = fort ? 0xFD20 : accent;
       g->fillCircle(CENTRE, top + 124, 62 + f * 7, f > 0 ? attenue(cb, 0.25f + 0.5f * f) : 0x10A2);
       g->fillCircle(CENTRE, top + 124, 55, FOND_CARTE);
-      texteCentre(F_TEMP, String(metroBpm), CENTRE, top + 144, BLANC);
+      texteCentre(F_TEMP, String(metroBpm), CENTRE, top + 146, BLANC);
       const char *nom = metroBpm < 60 ? "Lento" : metroBpm < 76 ? "Adagio" : metroBpm < 108 ? "Andante" : metroBpm < 120 ? "Moderato" : metroBpm < 168 ? "Allegro" : "Presto";
-      texteCentre(F_PETIT, String("BPM · ") + nom, CENTRE, top + 166, GRIS_CLAIR);
+      texteCentre(F_PETIT, String("BPM · ") + nom, CENTRE, top + 208, GRIS_CLAIR);
       texteCentre(F_SOUS, "Métronome", CENTRE, top + 38, accent);
       for (int i = 0; i < 2; i++) {   // − et +
         int bx = i ? CENTRE + 108 : CENTRE - 108, by = top + 124;
@@ -1911,8 +1911,8 @@ void ui::dessiner(uint32_t m) {
         g->fillRect(bx - 10, by - 2, 20, 4, BLANC);
         if (i) g->fillRect(bx - 2, by - 10, 4, 20, BLANC);
       }
-      for (int i = 0; i < 4; i++) g->fillCircle(CENTRE - 33 + i * 22, top + 204, 6, metroMarche && metroNum % 4 == i ? (i ? accent : 0xFD20) : 0x2945);
-      g->fillRoundRect(CENTRE - 80, top + 224, 160, 46, 23, metroMarche ? 0x52AA : accent);
+      for (int i = 0; i < 4; i++) g->fillCircle(CENTRE - 24 + i * 16, top + 164, 4, metroMarche && metroNum % 4 == i ? (i ? accent : 0xFD20) : 0x2945);
+      g->fillRoundRect(CENTRE - 80, top + 222, 160, 46, 23, metroMarche ? 0x52AA : accent);
       texteCentre(F_FORT, metroMarche ? "Stop" : "Démarrer", CENTRE, top + 254, metroMarche ? BLANC : NOIR);
     } else if (carte->type == "accordeur") {
       float fr = accordFreq;
