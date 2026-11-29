@@ -682,6 +682,7 @@ static void carteLocale(const String &quoi) {
   else if (quoi == "roue") carteJeu("roue");
   else if (quoi == "radar") { audio::radioStop(); carteJeu("radar"); }
   else if (quoi == "snake") carteJeu("snake");
+  else if (quoi == "pomodoro:stop") { ui::pomoMarche = false; if (ui::carteEst("pomodoro")) ui::fermerCarte(); }
   else if (quoi.startsWith("pomodoro")) {   // « pomodoro:25:5 » lancé à la voix, ou l'appli de la grille
     carteJeu("pomodoro");
     int a = quoi.indexOf(':'), b = a > 0 ? quoi.indexOf(':', a + 1) : -1;
