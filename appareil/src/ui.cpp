@@ -377,6 +377,16 @@ void ui::radarSon(float angle, float force, int type) {
 // Pomodoro : 25 min de travail, 5 min de pause, et ainsi de suite
 static int pomoTravail = 25, pomoPause = 5, pomoCycles = 0; static bool pomoEnPause = false;
 static uint32_t pomoDebut = 0, pomoReste = 0;   // pomoReste : temps restant figé quand on met en pause
+// le Pomodoro avance même quand sa carte est fermée (appelé à chaque image)
+static void pomoAvance(uint32_t m) {
+  if (!ui::pomoMarche || pomoReste) return;
+  uint32_t duree = (pomoEnPause ? pomoPause : pomoTravail) * 60000UL;
+  if (m - pomoDebut < duree) return;
+  if (!pomoEnPause) pomoCycles++;
+  pomoEnPause = !pomoEnPause; pomoDebut = m;
+  if (ui::surSon) ui::surSon("gagne");
+  if (ui::surBouton) ui::surBouton(pomoEnPause ? "pomo_pause" : "pomo_travail");
+}
 void ui::pomodoro(int travailMin, int pauseMin) {
   VERROU;
   pomoTravail = constrain(travailMin, 1, 120); pomoPause = constrain(pauseMin, 1, 60);
@@ -940,6 +950,7 @@ static void tape(int x, int y) {
   if (carte->type == "accordeur") return;
   if (carte->type == "pomodoro") {
     if (!ui::pomoMarche) { ui::pomodoro(pomoTravail, pomoPause); return; }
+    if (pomoReste && y > HAUT_CARTE + 240) { ui::pomoMarche = false; pomoReste = 0; pomoCycles = 0; pomoEnPause = false; return; }   // en pause : toucher en bas arrête
     if (pomoReste) { pomoDebut = millis() - ((pomoEnPause ? pomoPause : pomoTravail) * 60000UL - pomoReste); pomoReste = 0; }   // reprise
     else { uint32_t duree = (pomoEnPause ? pomoPause : pomoTravail) * 60000UL; pomoReste = std::max<int32_t>(1, (int32_t)(duree - (millis() - pomoDebut))); }   // pause
     return;
@@ -1725,6 +1736,7 @@ static void dessinerGrille(uint32_t m) {
 }
 void ui::dessiner(uint32_t m) {
   VERROU;
+  pomoAvance(m);
   float dt = derniereImage ? std::min<uint32_t>(m - derniereImage, 100) / 1000.f : 0.03f;
   derniereImage = m;
 
@@ -1994,13 +2006,7 @@ void ui::dessiner(uint32_t m) {
       texteCentre(F_FORT, metroMarche ? "Stop" : "Démarrer", CENTRE, top + 254, metroMarche ? BLANC : NOIR);
     } else if (carte->type == "pomodoro") {
       uint32_t duree = (pomoEnPause ? pomoPause : pomoTravail) * 60000UL;
-      uint32_t ecoule = !ui::pomoMarche ? 0 : pomoReste ? duree - pomoReste : m - pomoDebut;
-      if (ui::pomoMarche && !pomoReste && ecoule >= duree) {   // fin d'une période : on passe à la suivante
-        if (!pomoEnPause) pomoCycles++;
-        pomoEnPause = !pomoEnPause; pomoDebut = m; ecoule = 0; duree = (pomoEnPause ? pomoPause : pomoTravail) * 60000UL;
-        if (ui::surSon) ui::surSon("gagne");
-        if (ui::surBouton) ui::surBouton(pomoEnPause ? "pomo_pause" : "pomo_travail");
-      }
+      uint32_t ecoule = !ui::pomoMarche ? 0 : pomoReste ? duree - pomoReste : std::min<uint32_t>(m - pomoDebut, duree);
       uint16_t cp = pomoEnPause ? 0x4F50 : 0xFA6F;
       float f = ui::pomoMarche ? 1.f - ecoule / (float)duree : 1.f;
       arcRapide(CENTRE, top + 142, 94, 84, -90, 270, 0x2124);
@@ -2011,7 +2017,7 @@ void ui::dessiner(uint32_t m) {
       texteCentre(F_TEMP, b, CENTRE, top + 170, pomoReste ? GRIS_CLAIR : BLANC);
       for (int i = 0; i < 4; i++) g->fillCircle(CENTRE - 27 + i * 18, top + 196, 5, i < pomoCycles % 4 || (pomoCycles && pomoCycles % 4 == 0) ? cp : 0x2945);
       texteCentre(F_SOUS, "Pomodoro", CENTRE, top + 32, accent);
-      texteCentre(F_PETIT, !ui::pomoMarche ? "touche pour commencer" : pomoReste ? "en pause · touche pour reprendre" : "touche pour mettre en pause", CENTRE, top + 262, GRIS);
+      texteCentre(F_PETIT, !ui::pomoMarche ? "touche pour commencer" : pomoReste ? "reprendre : touche · arrêter : touche ici" : "touche pour mettre en pause", CENTRE, top + 262, GRIS);
     } else if (carte->type == "snake") {
       int gx = CENTRE - SN * SC / 2, gy = top + 40;
       g->fillRoundRect(gx - 4, gy - 4, SN * SC + 8, SN * SC + 8, 10, 0x0861);
