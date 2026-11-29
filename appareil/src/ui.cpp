@@ -369,6 +369,7 @@ struct SonRadar { float angle, force; int type; uint32_t t; };
 static SonRadar radarSons[12]; static int radarN = 0; static bool radarInverse = false; static float radarBalayage = 0;
 static const uint16_t RADAR_C[] = {0x9CF3, 0x37FF, 0xFD20, 0xC81F};
 static const char *RADAR_NOM[] = {"Bruit", "Voix", "Choc", "Musique"};
+void ui::radarInverser(bool inverse) { VERROU; radarInverse = inverse; }
 void ui::radarSon(float angle, float force, int type) {
   VERROU;
   radarSons[radarN % 12] = {radarInverse ? -angle : angle, force, constrain(type, 0, 3), millis()};
@@ -943,6 +944,18 @@ static void tape(int x, int y) {
   if (carte->type == "metronome") {
     int top = HAUT_CARTE;
     if (y > top + 218) { ui::metroMarche = !ui::metroMarche; ui::metroNum = 0; ui::metroBattue = 0; return; }
+    if (abs(x - CENTRE) < 60 && abs(y - (top + 124)) < 60) {   // tape le rythme au centre : le tempo suit tes doigts
+      static uint32_t taps[5]; static int nTaps = 0;
+      uint32_t mm = millis();
+      if (nTaps && mm - taps[(nTaps - 1) % 5] > 2000) nTaps = 0;   // trop long : on recommence
+      taps[nTaps % 5] = mm; nTaps++;
+      if (nTaps >= 2) {
+        int k = std::min(nTaps, 5) - 1;
+        uint32_t total = taps[(nTaps - 1) % 5] - taps[(nTaps - 1 - k) % 5];
+        ui::metroBpm = constrain((int)lroundf(60000.f * k / std::max<uint32_t>(total, 1)), 30, 240);
+      }
+      return;
+    }
     if (x < CENTRE - 70) ui::metroBpm = std::max(30, ui::metroBpm - (ui::metroBpm > 120 ? 10 : 5));
     else if (x > CENTRE + 70) ui::metroBpm = std::min(240, ui::metroBpm + (ui::metroBpm >= 120 ? 10 : 5));
     return;
@@ -963,7 +976,7 @@ static void tape(int x, int y) {
     if ((d + 2) % 4 != snDir) snDirVoulue = d;
     return;
   }
-  if (carte->type == "radar") { radarInverse = !radarInverse; radarN = 0; return; }   // toucher : inverse gauche et droite
+  if (carte->type == "radar") { radarInverse = !radarInverse; radarN = 0; if (ui::surBouton) ui::surBouton(radarInverse ? "radar_inverse:1" : "radar_inverse:0"); return; }   // toucher : inverse gauche et droite
   if (carte->type == "piece") { if (millis() - pcDebut > 1700) ui::piece(); return; }
   if (carte->type == "roue") { if (millis() - rDebut > 4300) { std::vector<String> o = rOptions; ui::roue(o, -1); } return; }
   if (carte->type == "spotify") {   // ⏮ ⏯ ⏭ ♥
@@ -1993,7 +2006,8 @@ void ui::dessiner(uint32_t m) {
       g->fillCircle(CENTRE, top + 124, 55, FOND_CARTE);
       texteCentre(F_TEMP, String(metroBpm), CENTRE, top + 146, BLANC);
       const char *nom = metroBpm < 60 ? "Lento" : metroBpm < 76 ? "Adagio" : metroBpm < 108 ? "Andante" : metroBpm < 120 ? "Moderato" : metroBpm < 168 ? "Allegro" : "Presto";
-      texteCentre(F_PETIT, String("BPM · ") + nom, CENTRE, top + 208, GRIS_CLAIR);
+      texteCentre(F_PETIT, String("BPM · ") + nom, CENTRE, top + 204, GRIS_CLAIR);
+      if (!metroMarche) texteCentre(F_PETIT, "ou tape le rythme au centre", CENTRE, top + 218, GRIS);
       texteCentre(F_SOUS, "Métronome", CENTRE, top + 38, accent);
       for (int i = 0; i < 2; i++) {   // − et +
         int bx = i ? CENTRE + 108 : CENTRE - 108, by = top + 124;

@@ -949,6 +949,7 @@ void setup() {
     }   // appli qui passe par le cerveau
     else if (id == "tuto_fini") { ui::fermerCarte(); ui::humeur(H_CONTENT, 3000); cerveau::dire("À toi de jouer ! Touche mes yeux quand tu veux."); }
     else if (id == "record_reflexes") { Preferences pr; pr.begin("jeux", false); pr.putInt("reflexes", ui::recordReflexes); pr.end(); }
+    else if (id.startsWith("radar_inverse:")) { Preferences pr; pr.begin("jeux", false); pr.putBool("radarInv", id.endsWith("1")); pr.end(); }
     else if (id == "record_snake") { Preferences pr; pr.begin("jeux", false); pr.putInt("snake", ui::recordSnake); pr.end(); }
     else if (id == "pomo_pause") { allumerEcran(); cerveau::dire("Bravo, c'est l'heure de la pause ! Lève-toi un peu."); }
     else if (id == "pomo_travail") { allumerEcran(); cerveau::dire("La pause est finie, on s'y remet !"); }
@@ -993,7 +994,7 @@ void setup() {
     if (minutes <= 0 && R.ndd) { R.ndd = false; sauverReglages(); }   // « tu peux me déranger » coupe aussi la plage horaire
   };
   { Preferences pr; pr.begin("pas", true); ui::pasJour = pr.getInt("n", 0); pasJourNum = pr.getInt("j", -1); pasJourSauve = ui::pasJour; pr.end(); }
-  { Preferences pr; pr.begin("jeux", true); ui::recordTables = pr.getInt("tables", 0); ui::recordReflexes = pr.getInt("reflexes", 0); ui::recordSnake = pr.getInt("snake", 0); pr.end(); }
+  { Preferences pr; pr.begin("jeux", true); ui::recordTables = pr.getInt("tables", 0); ui::recordReflexes = pr.getInt("reflexes", 0); ui::recordSnake = pr.getInt("snake", 0); ui::radarInverser(pr.getBool("radarInv", false)); pr.end(); }
   cerveau::surBlindTest = [](const String &url) {
     if (audio::radio(url)) { carteJeu("blindtest"); ui::humeur(H_CONTENT, 3000); }
     else ui::sousTitre("Cette radio ne veut pas démarrer, redemande-moi un blind test.", 4000);

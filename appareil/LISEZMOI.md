@@ -1,11 +1,11 @@
 # Nexxus — le boîtier (Waveshare ESP32-S3 AMOLED 1,75")
 
-Le boîtier, c'est le **corps** : le visage, les oreilles et la voix. Le **cerveau**, lui, tourne sur ton serveur (`relay.php` sur nexxus.pm), qui interroge Claude avec le modèle le moins cher.
+Le boîtier, c'est le **corps** : le visage, les oreilles et la voix. Le **cerveau**, lui, tourne sur ton serveur (`relay.php` sur ton hébergement), qui interroge Claude avec le modèle le moins cher.
 
 ## 1. Mettre à jour le serveur (une seule fois)
 
-1. Remplace `relay.php` sur nexxus.pm par la nouvelle version. Recopie tes clés dedans : `$ANTHROPIC_KEY`, `$PRIM_KEY`, `$AZURE_KEY`, `$AZURE_REGION` et `$PHRASE_SECRETE`.
-2. Remplis **`$CODE_APPAREIL`** avec un code d'au moins 12 caractères. La page de réglages du boîtier peut t'en créer un avec le bouton « Créer ».
+1. Pose `relay.php` sur ton hébergement. Renomme `relay-config.exemple.php` en `relay-config.php`, à côté, et mets-y tes clés : `$ANTHROPIC_KEY`, `$AZURE_KEY`, `$AZURE_REGION`, `$PHRASE_SECRETE` (et `$PRIM_KEY`, Spotify… si tu t'en sers). Aux mises à jour suivantes, remplace seulement `relay.php` : tes clés restent dans `relay-config.php`.
+2. Dans `relay-config.php`, remplis **`$CODE_APPAREIL`** avec un code d'au moins 12 caractères. La page de réglages du boîtier peut t'en créer un avec le bouton « Créer ».
 3. **`$AZURE_KEY` est indispensable** pour que le boîtier comprenne ta voix. Elle sert aussi pour qu'il parle. Pour l'obtenir : portal.azure.com → Créer une ressource → « Speech » → offre gratuite F0. La clé et la région se trouvent dans « Clés et point de terminaison ».
 
 ## 2. Installer le programme (une seule fois, avec un câble)
@@ -29,7 +29,7 @@ Ensuite, les mises à jour se font **sans câble**, depuis la page de réglages,
 
 Ouvre **http://komi.local** (ou l'adresse affichée), avec l'identifiant `komi` et le code à 6 chiffres. Ensuite :
 
-1. Dans « Adresse du relais », mets `https://nexxus.pm/relay.php` (ou le chemin réel de ton fichier).
+1. Dans « Adresse du relais », mets l'adresse de ton relais, par exemple `https://ton-site.fr/relay.php`.
 2. Dans « Code appareil », mets le même code que `$CODE_APPAREIL`.
 3. Clique sur **Enregistrer**, puis sur **Tester**. Chaque ligne doit afficher ✓.
 
