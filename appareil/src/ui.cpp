@@ -42,6 +42,7 @@ int pasJour = 0, objectifPas = 6000;
 float bruitDb = 0, bulleX = 0, bulleY = 0;
 int recordReflexes = 0;
 int recordSnake = 0;
+volatile float bpmTrouve = 0, bpmConfiance = 0; volatile uint32_t bpmTemps = 0;
 volatile bool pomoMarche = false;
 int metroBpm = 90; volatile bool metroMarche = false; volatile uint32_t metroBattue = 0; volatile int metroNum = 0;
 volatile float accordFreq = 0;
@@ -394,6 +395,7 @@ static void snPomme() {
   }
 }
 static void snDebut() { snLong = 3; for (int i = 0; i < 3; i++) { snX[i] = 6 - i; snY[i] = 6; } snDir = snDirVoulue = 1; snScore = 0; snMort = false; snParti = true; snPas = millis(); snPomme(); }
+static float bpmFacteur = 1;   // ×1, ×2 ou ÷2 choisi d'un toucher (les détecteurs hésitent souvent entre le double et la moitié)
 static const char *NOTES_FR[] = {"Do", "Do#", "Ré", "Ré#", "Mi", "Fa", "Fa#", "Sol", "Sol#", "La", "La#", "Si"};
 static String spImage, spPochId; static uint16_t *spPoch = nullptr; static int spPW = 0, spPH = 0;
 void ui::spotifyEtat(const String &titre, const String &artiste, bool joue, const String &info, const String &image) {
@@ -419,7 +421,7 @@ static const App APPS[] = {
   {"agenda", "Agenda", 0xFA6F, "Montre mon agenda"}, {"radio", "Radio", 0xA45F, "Mets la radio"}, {"musique", "Musique", 0x1EEA, "Mets de la musique sur Spotify"},
   {"lampe", "Lampe", 0xFEA0, ""}, {"respiration", "Respirer", 0x5DDF, ""}, {"pas", "Pas", 0x07FF, ""},
   {"sport", "Sport", 0xFB08, "Lance une séance de sport de 10 minutes"}, {"dessin", "Dessin", 0xF81F, ""}, {"tables", "Tables", 0x47E8, ""},
-  {"spotify", "Spotify", 0x1DCA, ""}, {"accordeur", "Accordeur", 0x2C5F, ""}, {"radar", "Radar sonore", 0x0461, ""}, {"pomodoro", "Pomodoro", 0xD9A7, ""}, {"snake", "Snake", 0x2E8A, ""}, {"metronome", "Métronome", 0xB2A6, ""},
+  {"spotify", "Spotify", 0x1DCA, ""}, {"accordeur", "Accordeur", 0x2C5F, ""}, {"radar", "Radar sonore", 0x0461, ""}, {"pomodoro", "Pomodoro", 0xD9A7, ""}, {"bpm", "BPM", 0xE8EC, ""}, {"snake", "Snake", 0x2E8A, ""}, {"metronome", "Métronome", 0xB2A6, ""},
   {"piece", "Pile ou face", 0xE4C0, ""}, {"roue", "Roue", 0xE8EC, ""}, {"reflexes", "Réflexes", 0xFFE0, ""}, {"quiz", "Quiz", 0x8A7F, "Fais-moi un quiz"}, {"blindtest", "Blind test", 0xE8EC, "Lance un blind test"},
   {"bruit", "Bruit", 0x6B4D, ""}, {"niveau", "Niveau", 0x2E8A, ""}, {"actu", "Actu", 0xC618, "Quoi de neuf aujourd'hui ?"},
   {"traduire", "Traduire", 0x34DF, "Je veux traduire une phrase"}, {"plan", "Plan", 0x2D6B, "Montre-moi la carte autour de moi"}, {"habitudes", "Habitudes", 0x07EF, "Montre mes habitudes"},
@@ -830,6 +832,7 @@ void ui::montrerCarte(Carte *c) {
   if (c->type == "metronome") { metroMarche = false; metroNum = 0; }
   if (c->type == "radar") radarN = 0;
   if (c->type == "snake") { snParti = false; snMort = false; }
+  if (c->type == "bpm") { ui::bpmTrouve = 0; ui::bpmConfiance = 0; bpmFacteur = 1; }
   if (c->type == "bruit") bruitMax = 0;
   if (c->type == "blindtest") {
     if (millis() - btDebut > 15 * 60000) btScore = btTours = 0;   // nouvelle partie
@@ -938,6 +941,11 @@ static void tape(int x, int y) {
     return;
   }
   if (carte->type == "accordeur") return;
+  if (carte->type == "bpm") {
+    if (y > HAUT_CARTE + 222 && ui::bpmTrouve > 0) { if (ui::surBouton) ui::surBouton("bpm_metro:" + String((int)lroundf(ui::bpmTrouve * bpmFacteur))); return; }
+    bpmFacteur = bpmFacteur == 1 ? 2 : bpmFacteur == 2 ? 0.5f : 1;   // toucher le nombre : ×2, ÷2, normal
+    return;
+  }
   if (carte->type == "pomodoro") {
     if (!ui::pomoMarche) { ui::pomodoro(pomoTravail, pomoPause); return; }
     if (pomoReste) { pomoDebut = millis() - ((pomoEnPause ? pomoPause : pomoTravail) * 60000UL - pomoReste); pomoReste = 0; }   // reprise
@@ -1676,6 +1684,7 @@ static void iconeApp(const char *id, int cx, int cy, float r) {
   else if (i == "wifi_invite") { for (int a = 0; a < 3; a++) arcRapide(cx, cy + 10 * k, (8 + a * 7) * k, (5 + a * 7) * k, 225, 315, BLANC); C(0, 10, 3, true); }
   else if (i == "aide") { C(0, 0, 17); if (k > 0.7f) texteCentre(F_FORT, "?", cx, cy + 8 * k, BLANC); else texteCentre(F_PETIT, "?", cx, cy + 5, BLANC); }
   else if (i == "metronome") { g->fillTriangle(cx - 14 * k, cy + 16 * k, cx + 14 * k, cy + 16 * k, cx, cy - 18 * k, BLANC); g->drawLine(cx, cy + 8 * k, cx + 10 * k, cy - 14 * k, APPS[0].c); g->fillCircle(cx + 6 * k, cy - 6 * k, 3 * k, APPS[0].c); }
+  else if (i == "bpm") { for (int a = 0; a < 5; a++) { int h = (int)((6 + 10 * fabsf(sinf(a * 1.7f + 0.6f))) * k); g->fillRoundRect(cx - 14 * k + a * 6 * k, cy - h, 4 * k, h * 2, 2 * k, BLANC); } }
   else if (i == "pomodoro") { g->fillCircle(cx, cy + 2 * k, 15 * k, BLANC); g->fillCircle(cx, cy + 2 * k, 11 * k, APPS[0].c); g->fillTriangle(cx - 6 * k, cy - 14 * k, cx + 6 * k, cy - 14 * k, cx, cy - 8 * k, 0x4F50); g->drawLine(cx, cy + 2 * k, cx, cy - 6 * k, BLANC); g->drawLine(cx, cy + 2 * k, cx + 6 * k, cy + 2 * k, BLANC); }
   else if (i == "snake") { for (int a = 0; a < 4; a++) g->fillRoundRect(cx - 16 * k + a * 7 * k, cy - 3 * k, 7 * k, 7 * k, 2 * k, BLANC); g->fillRoundRect(cx + 5 * k, cy - 10 * k, 7 * k, 7 * k, 2 * k, BLANC); g->fillCircle(cx + 12 * k, cy + 10 * k, 3 * k, 0xFA6F); }
   else if (i == "radar") { for (int a = 1; a <= 3; a++) g->drawCircle(cx, cy, a * 6 * k, 0x07E8); g->drawLine(cx, cy, cx + 13 * k, cy - 11 * k, BLANC); g->fillCircle(cx + 8 * k, cy + 6 * k, 3 * k, 0xFD20); }
@@ -1778,7 +1787,7 @@ void ui::dessiner(uint32_t m) {
   }
   // fermeture automatique quand on ne s'en sert plus
   if (carte && carteVisible && !appui && act != A_PARLE && act != A_ECOUTE && act != A_REFLECHIT) {
-    bool garde = carte->type == "config" || carte->type == "test" || carte->type == "dessin" || carte->type == "minuteur" || carte->type == "lampe" || carte->type == "respiration" || (carte->type == "chrono" && chronoMarche) || carte->type == "tables" || carte->type == "blindtest" || carte->type == "pas" || carte->type == "bruit" || carte->type == "niveau" || carte->type == "reflexes" || carte->type == "calcul" || carte->type == "spotify" || carte->type == "metronome" || carte->type == "accordeur" || carte->type == "radar" || carte->type == "pomodoro" || carte->type == "snake" || carte->type == "piece" || carte->type == "roue" || (carte->type == "sport" && sportEtape < (int)carte->pages.size());
+    bool garde = carte->type == "config" || carte->type == "test" || carte->type == "dessin" || carte->type == "minuteur" || carte->type == "lampe" || carte->type == "respiration" || (carte->type == "chrono" && chronoMarche) || carte->type == "tables" || carte->type == "blindtest" || carte->type == "pas" || carte->type == "bruit" || carte->type == "niveau" || carte->type == "reflexes" || carte->type == "calcul" || carte->type == "spotify" || carte->type == "metronome" || carte->type == "accordeur" || carte->type == "radar" || carte->type == "pomodoro" || carte->type == "snake" || carte->type == "bpm" || carte->type == "piece" || carte->type == "roue" || (carte->type == "sport" && sportEtape < (int)carte->pages.size());
     uint32_t delai = garde ? 0 : (carte->type == "heure" ? 25000 : 60000);
     if (delai && m - derniereAction > delai) carteVisible = false;
   }
@@ -1992,6 +2001,31 @@ void ui::dessiner(uint32_t m) {
       for (int i = 0; i < 4; i++) g->fillCircle(CENTRE - 24 + i * 16, top + 164, 4, metroMarche && metroNum % 4 == i ? (i ? accent : 0xFD20) : 0x2945);
       g->fillRoundRect(CENTRE - 80, top + 222, 160, 46, 23, metroMarche ? 0x52AA : accent);
       texteCentre(F_FORT, metroMarche ? "Stop" : "Démarrer", CENTRE, top + 254, metroMarche ? BLANC : NOIR);
+    } else if (carte->type == "bpm") {
+      float b = ui::bpmTrouve * bpmFacteur;
+      bool trouve = ui::bpmTrouve > 0 && b >= 30 && b <= 300;
+      // un cercle qui bat au rythme trouvé
+      float f = 0;
+      if (trouve && ui::bpmTemps) { float periode = 60000.f / b; float ph = fmodf((float)(int32_t)(m - ui::bpmTemps), periode); if (ph < 0) ph += periode; f = std::max(0.f, 1.f - ph / 180.f); }
+      uint16_t cb = 0xE8EC;
+      g->fillCircle(CENTRE, top + 116, 62 + f * 8, f > 0 ? attenue(cb, 0.3f + 0.6f * f) : 0x18E3);
+      g->fillCircle(CENTRE, top + 116, 55, FOND_CARTE);
+      texteCentre(F_SOUS, "Détecteur de BPM", CENTRE, top + 34, cb);
+      if (trouve) {
+        texteCentre(F_TEMP, String((int)lroundf(b)), CENTRE, top + 136, BLANC);
+        texteCentre(F_PETIT, "BPM", CENTRE, top + 156, GRIS_CLAIR);
+        int alt = (int)lroundf(b >= 120 ? b / 2 : b * 2);
+        texteCentre(F_PETIT, String("ou ") + alt + " · touche pour changer", CENTRE, top + 214, GRIS);
+        // confiance
+        int w = 120; g->fillRoundRect(CENTRE - w / 2, top + 195, w, 5, 2, 0x2124);
+        g->fillRoundRect(CENTRE - w / 2, top + 195, (int)(w * ui::bpmConfiance), 5, 2, ui::bpmConfiance > 0.5f ? 0x4F50 : 0xFD20);
+        g->fillRoundRect(CENTRE - 85, top + 226, 170, 40, 20, cb);
+        texteCentre(F_FORT, "Au métronome", CENTRE, top + 253, BLANC);
+      } else {
+        texteCentre(F_FORT, "J'écoute...", CENTRE, top + 122, BLANC);
+        texteCentre(F_TEXTE, "Mets de la musique", CENTRE, top + 214, GRIS_CLAIR);
+        texteCentre(F_PETIT, "près de moi, 6 secondes", CENTRE, top + 236, GRIS);
+      }
     } else if (carte->type == "pomodoro") {
       uint32_t duree = (pomoEnPause ? pomoPause : pomoTravail) * 60000UL;
       uint32_t ecoule = !ui::pomoMarche ? 0 : pomoReste ? duree - pomoReste : m - pomoDebut;

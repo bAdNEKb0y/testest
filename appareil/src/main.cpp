@@ -22,6 +22,7 @@
 #include "http.h"
 #include <JPEGDEC.h>
 #include <Preferences.h>
+#include "bpm.h"
 
 static Arduino_ESP32QSPI *bus = new Arduino_ESP32QSPI(LCD_CS, LCD_SCLK, LCD_SDIO0, LCD_SDIO1, LCD_SDIO2, LCD_SDIO3);
 static Arduino_CO5300 *ecran = new Arduino_CO5300(bus, LCD_RESET, 0, ECRAN, ECRAN, 6, 0, 0, 0);
@@ -216,6 +217,20 @@ static void tacheTest(void *) {
       continue;
     }
     if (tc == "radar" && !cerveau::occupe()) { ecouterRadar(); continue; }
+    if (tc == "bpm" && !cerveau::occupe()) {   // détecteur de tempo : 100 ms d'écoute à la fois, calcul chaque seconde
+      static DetecteurBpm *det = nullptr; static float *ech = nullptr; static uint32_t calcul = 0, ouverture = 0;
+      if (!det) det = new DetecteurBpm(); if (!ech) ech = (float *)ps_malloc(1600 * sizeof(float));
+      if (!det || !ech) { vTaskDelay(pdMS_TO_TICKS(500)); continue; }
+      if (ui::bpmTrouve == 0 && millis() - ouverture > 15000) { det->n = 0; ouverture = millis(); }   // carte rouverte : on repart de zéro
+      audio::lireMicro(ech, 1600);
+      for (int i = 0; i < 10; i++) det->ajouterTrame(ech + i * 160, 160);
+      if (millis() - calcul > 1000) {
+        calcul = millis();
+        float c, p, b = det->tempo(c, p);
+        if (b > 0 && c > 0.15f) { ui::bpmTrouve = b; ui::bpmConfiance = c; ui::bpmTemps = millis() - (uint32_t)(p * 60000.f / b); }
+      }
+      continue;
+    }
     if (tc == "accordeur" && !cerveau::occupe()) {
       static float *ech = nullptr;
       if (!ech) ech = (float *)ps_malloc(2048 * sizeof(float));
@@ -682,6 +697,7 @@ static void carteLocale(const String &quoi) {
   else if (quoi == "roue") carteJeu("roue");
   else if (quoi == "radar") { audio::radioStop(); carteJeu("radar"); }
   else if (quoi == "snake") carteJeu("snake");
+  else if (quoi == "bpm") { audio::radioStop(); carteJeu("bpm"); }
   else if (quoi.startsWith("pomodoro")) {   // « pomodoro:25:5 » lancé à la voix, ou l'appli de la grille
     carteJeu("pomodoro");
     int a = quoi.indexOf(':'), b = a > 0 ? quoi.indexOf(':', a + 1) : -1;
@@ -949,6 +965,7 @@ void setup() {
     }   // appli qui passe par le cerveau
     else if (id == "tuto_fini") { ui::fermerCarte(); ui::humeur(H_CONTENT, 3000); cerveau::dire("À toi de jouer ! Touche mes yeux quand tu veux."); }
     else if (id == "record_reflexes") { Preferences pr; pr.begin("jeux", false); pr.putInt("reflexes", ui::recordReflexes); pr.end(); }
+    else if (id.startsWith("bpm_metro:")) carteLocale("metronome:" + id.substring(10));
     else if (id == "record_snake") { Preferences pr; pr.begin("jeux", false); pr.putInt("snake", ui::recordSnake); pr.end(); }
     else if (id == "pomo_pause") { allumerEcran(); cerveau::dire("Bravo, c'est l'heure de la pause ! Lève-toi un peu."); }
     else if (id == "pomo_travail") { allumerEcran(); cerveau::dire("La pause est finie, on s'y remet !"); }
@@ -1328,7 +1345,7 @@ void loop() {
   int lum = R.luminosite;
   String typeOuvert = ui::typeCarte();
   bool lampe = typeOuvert == "lampe";
-  if (lampe || (typeOuvert == "metronome" && ui::metroMarche) || typeOuvert == "accordeur" || typeOuvert == "radar" || typeOuvert == "snake" || ui::pomoMarche) derniereActivite = m;
+  if (lampe || (typeOuvert == "metronome" && ui::metroMarche) || typeOuvert == "accordeur" || typeOuvert == "radar" || typeOuvert == "snake" || typeOuvert == "bpm" || ui::pomoMarche) derniereActivite = m;
   // veille : grande heure, météo et petits yeux, écran plus sombre
   bool enVeille = veilleForcee || (R.veille > 0 && inactif > (uint32_t)R.veille * 60000) || (nuit && inactif > 30000);
   if (enVeille != ui::enVeille() && !ui::carteOuverte()) ui::modeVeille(enVeille);
