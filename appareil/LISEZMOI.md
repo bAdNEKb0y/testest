@@ -1,4 +1,4 @@
-# Nexxus — le boîtier (Waveshare ESP32-S3 AMOLED 1,75")
+# Komi — le boîtier (Waveshare ESP32-S3 AMOLED 1,75")
 
 Le boîtier, c'est le **corps** : le visage, les oreilles et la voix. Le **cerveau**, lui, tourne sur ton serveur (`relay.php` sur ton hébergement), qui interroge Claude avec le modèle le moins cher.
 
@@ -10,13 +10,29 @@ Le boîtier, c'est le **corps** : le visage, les oreilles et la voix. Le **cerve
 
 ## 2. Installer le programme (une seule fois, avec un câble)
 
-1. Branche la carte au PC avec un câble USB-C **qui transfère des données**.
-2. Ouvre **Chrome** sur https://espressif.github.io/esptool-js/ puis clique sur **Connect** et choisis le port (souvent « USB JTAG/serial debug unit »).
-   - Si rien n'apparaît : débranche, maintiens le bouton **BOOT**, rebranche, puis relâche.
-3. Dans la ligne « Flash Address », mets **0x0** et choisis le fichier **`komi-complet.bin`**.
-4. Clique sur **Program**, attends 100 %, puis appuie sur le bouton de reset (ou débranche et rebranche la carte).
+Il faut un ordinateur avec **Chrome** ou **Edge** (pas Safari ni Firefox) et un câble USB-C **qui transfère des données** (certains câbles ne font que charger).
 
-Ensuite, les mises à jour se font **sans câble**, depuis la page de réglages, avec le fichier `komi-maj.bin`.
+**Le plus simple : l'installateur en un clic**
+
+1. Mets le dossier `installer/` du site en ligne (il contient déjà `komi-complet.bin`), puis ouvre `https://ton-site.fr/installer/`.
+2. Branche la carte, clique sur **Installer Komi**, choisis le port (souvent « USB JTAG/serial debug unit »), puis confirme.
+3. Attends 100 % (environ 1 minute). La carte redémarre toute seule.
+
+**Sinon, à la main**
+
+1. Ouvre https://espressif.github.io/esptool-js/ dans Chrome, clique sur **Connect** et choisis le port.
+2. Dans « Flash Address », mets **0x0** et choisis **`komi-complet.bin`**.
+3. Clique sur **Program**, attends 100 %, puis débranche et rebranche la carte.
+
+**Si la carte n'apparaît pas** : débranche-la, maintiens le bouton **BOOT**, rebranche-la, puis relâche. Essaie un autre câble ou un autre port USB.
+
+> `komi-complet.bin` sert **uniquement** à la toute première installation (au câble). Pour les mises à jour, c'est `komi-maj.bin`, sans câble.
+
+### Les mises à jour suivantes (sans câble)
+
+1. Ouvre **http://komi.local** sur le même Wi-Fi (identifiant `komi`, code à 6 chiffres affiché sur l'écran).
+2. Tout en bas, dans **Mise à jour**, choisis **`komi-maj.bin`** et envoie-le.
+3. Attends la fin : Komi redémarre et montre « Quoi de neuf ? ». En cas de problème, il garde l'ancienne version.
 
 ## 3. Premier démarrage
 
@@ -46,6 +62,7 @@ Ouvre **http://komi.local** (ou l'adresse affichée), avec l'identifiant `komi` 
 | Après avoir fermé : glisser vers le haut | Revoir la dernière fiche. |
 | Quiz : toucher une réponse | Répondre. |
 | Petit visage au-dessus d'une fiche : le toucher | Poser une autre question. |
+| Glisser sur le visage | La grille de toutes les applis, comme une montre |
 | Secouer le boîtier | Il réagit 😮 |
 
 Les infos n'apparaissent **que quand tu les demandes**, par exemple :
@@ -59,7 +76,7 @@ Les infos n'apparaissent **que quand tu les demandes**, par exemple :
 - « tes infos »
 - « mets un minuteur de 10 minutes »
 
-**Boutons** : **BOOT** — appui court = parler, appui long (1,5 s) = mes infos (adresse, code). **PWR** — appui court = veille / réveil, appui long (6 s) = éteindre ; appui court quand il est éteint = rallumer.
+**Boutons** : **BOOT** — appui court = parler, double appui = changer de personnalité, appui long (1,5 s) = mes infos (adresse, code). **PWR** — appui court = veille / réveil, appui long (6 s) = éteindre ; appui court quand il est éteint = rallumer.
 
 **Veille** : sans activité, il montre une grande horloge, la météo et de petits yeux. Le tout bouge un peu chaque minute pour ne pas marquer l'écran. Le jour, l'écran s'éteint 30 minutes plus tard. La nuit, il garde une petite horloge très sombre. Un toucher le réveille.
 
@@ -68,7 +85,7 @@ Les infos n'apparaissent **que quand tu les demandes**, par exemple :
 Le boîtier fait du Bluetooth basse consommation. Il ne peut **pas** partager Internet ni servir d'enceinte : pour Internet, utilise le partage de connexion **Wi-Fi** du téléphone.
 
 1. Installe une application « UART Bluetooth » : *Serial Bluetooth Terminal* (Android) ou *Bluefruit Connect* (iPhone).
-2. Connecte-toi à « Nexxus ». Le code s'affiche alors sur l'écran du boîtier.
+2. Connecte-toi à « Komi ». Le code s'affiche alors sur l'écran du boîtier (après 5 codes faux, c'est bloqué 5 minutes).
 3. Envoie `code 123456` (avec ton code), puis par exemple :
    - `wifi MaBox;motdepasse`
    - `? c'est quoi la plus haute montagne`
