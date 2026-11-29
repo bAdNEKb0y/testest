@@ -81,6 +81,9 @@ namespace ui {
   void chronoLancer();
   extern void (*surSon)(const char *);              // petits sons de l'interface (ouvrir, tic, gagné, bon, faux…), joués à part                               // démarre le chrono à zéro (lancé à la voix)                     // lance la pièce (0 pile, 1 face, -1 au hasard)
   void roue(const std::vector<String> &options, int gagnant);
+  extern int recordSnake;                       // meilleur score au Snake
+  extern volatile bool pomoMarche;               // un Pomodoro tourne (l'écran reste allumé)
+  void pomodoro(int travailMin = 25, int pauseMin = 5);
   extern int recordReflexes;                    // meilleur temps de réaction (ms)              // compteur de pas du jour
   void sport();                                 // (re)démarre la séance de sport de la carte ouverte                       // lance le jeu des tables (0 = toutes)
   extern void (*surImage)(const String &id, const String &legende);  // toucher une photo : la voir en grand

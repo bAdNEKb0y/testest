@@ -681,6 +681,12 @@ static void carteLocale(const String &quoi) {
   else if (quoi == "metronome" || quoi == "accordeur" || quoi == "piece") { audio::radioStop(); carteJeu(quoi == "metronome" ? "metronome" : quoi == "accordeur" ? "accordeur" : "piece"); }
   else if (quoi == "roue") carteJeu("roue");
   else if (quoi == "radar") { audio::radioStop(); carteJeu("radar"); }
+  else if (quoi == "snake") carteJeu("snake");
+  else if (quoi.startsWith("pomodoro")) {   // « pomodoro:25:5 » lancé à la voix, ou l'appli de la grille
+    carteJeu("pomodoro");
+    int a = quoi.indexOf(':'), b = a > 0 ? quoi.indexOf(':', a + 1) : -1;
+    if (a > 0) ui::pomodoro(quoi.substring(a + 1, b > 0 ? b : quoi.length()).toInt(), b > 0 ? quoi.substring(b + 1).toInt() : 5);
+  }
   else if (quoi == "roue:go") { carteJeu("roue"); ui::roue({"Oui", "Non", "Peut-être", "Demain"}, -1); }
   else if (quoi == "spotify") {   // télécommande : on demande tout de suite ce qui joue
     if (!ui::carteOuverte() || !ui::carteEst("spotify")) carteJeu("spotify");
@@ -943,6 +949,9 @@ void setup() {
     }   // appli qui passe par le cerveau
     else if (id == "tuto_fini") { ui::fermerCarte(); ui::humeur(H_CONTENT, 3000); cerveau::dire("À toi de jouer ! Touche mes yeux quand tu veux."); }
     else if (id == "record_reflexes") { Preferences pr; pr.begin("jeux", false); pr.putInt("reflexes", ui::recordReflexes); pr.end(); }
+    else if (id == "record_snake") { Preferences pr; pr.begin("jeux", false); pr.putInt("snake", ui::recordSnake); pr.end(); }
+    else if (id == "pomo_pause") { allumerEcran(); cerveau::dire("Bravo, c'est l'heure de la pause ! Lève-toi un peu."); }
+    else if (id == "pomo_travail") { allumerEcran(); cerveau::dire("La pause est finie, on s'y remet !"); }
     else if (id == "record_tables") { Preferences pr; pr.begin("jeux", false); pr.putInt("tables", ui::recordTables); pr.end(); }
     else if (id == "blindtest_encore") cerveau::question("Encore un blind test !");
     else if (id.startsWith("sport:")) cerveau::dire(id.substring(6) + " !");
@@ -984,7 +993,7 @@ void setup() {
     if (minutes <= 0 && R.ndd) { R.ndd = false; sauverReglages(); }   // « tu peux me déranger » coupe aussi la plage horaire
   };
   { Preferences pr; pr.begin("pas", true); ui::pasJour = pr.getInt("n", 0); pasJourNum = pr.getInt("j", -1); pasJourSauve = ui::pasJour; pr.end(); }
-  { Preferences pr; pr.begin("jeux", true); ui::recordTables = pr.getInt("tables", 0); ui::recordReflexes = pr.getInt("reflexes", 0); pr.end(); }
+  { Preferences pr; pr.begin("jeux", true); ui::recordTables = pr.getInt("tables", 0); ui::recordReflexes = pr.getInt("reflexes", 0); ui::recordSnake = pr.getInt("snake", 0); pr.end(); }
   cerveau::surBlindTest = [](const String &url) {
     if (audio::radio(url)) { carteJeu("blindtest"); ui::humeur(H_CONTENT, 3000); }
     else ui::sousTitre("Cette radio ne veut pas démarrer, redemande-moi un blind test.", 4000);
@@ -1319,7 +1328,7 @@ void loop() {
   int lum = R.luminosite;
   String typeOuvert = ui::typeCarte();
   bool lampe = typeOuvert == "lampe";
-  if (lampe || (typeOuvert == "metronome" && ui::metroMarche) || typeOuvert == "accordeur" || typeOuvert == "radar") derniereActivite = m;
+  if (lampe || (typeOuvert == "metronome" && ui::metroMarche) || typeOuvert == "accordeur" || typeOuvert == "radar" || typeOuvert == "snake" || ui::pomoMarche) derniereActivite = m;
   // veille : grande heure, météo et petits yeux, écran plus sombre
   bool enVeille = veilleForcee || (R.veille > 0 && inactif > (uint32_t)R.veille * 60000) || (nuit && inactif > 30000);
   if (enVeille != ui::enVeille() && !ui::carteOuverte()) ui::modeVeille(enVeille);
