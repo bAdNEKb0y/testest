@@ -14,5 +14,8 @@ struct Tampon {
 // action = ?a=... du relais. Renvoie le code HTTP (0 si le réseau a échoué).
 int relais(const char *action, const char *methode, const char *typeContenu, const uint8_t *corps, size_t n, Tampon &sortie,
            int delaiMs = 30000, const String &suite = "");
+// même chose, mais en gardant la connexion ouverte entre les appels d'une conversation (écoute, réponse, voix)
+int relaisRapide(const char *action, const char *methode, const char *typeContenu, const uint8_t *corps, size_t n, Tampon &sortie,
+                 int delaiMs, const String &suite = "");
 int requete(const String &url, const char *methode, const char *typeContenu, const uint8_t *corps, size_t n, Tampon &sortie,
             int delaiMs, bool avecCode);

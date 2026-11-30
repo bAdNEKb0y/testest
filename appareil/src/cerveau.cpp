@@ -102,7 +102,7 @@ static bool parlerTexte(const String &texte, uint32_t gen, std::function<void()>
     String corps;
     serializeJson(d, corps);
     Tampon t;
-    int code = relais("tts", "POST", "application/json", (const uint8_t *)corps.c_str(), corps.length(), t, 30000);
+    int code = relaisRapide("tts", "POST", "application/json", (const uint8_t *)corps.c_str(), corps.length(), t, 30000);
     if (gen != generation) break;
     if (code != 200 || t.n < 200) {
       ok = false;
@@ -262,7 +262,7 @@ static void reflechir(const String &texte, uint32_t gen) {
   String corps;
   serializeJson(req, corps);
   Tampon t;
-  int code = relais("ia", "POST", "application/json", (const uint8_t *)corps.c_str(), corps.length(), t, 90000);
+  int code = relaisRapide("ia", "POST", "application/json", (const uint8_t *)corps.c_str(), corps.length(), t, 90000);
   enReflexion = false;
   if (gen != generation) return;
   if (code != 200) { probleme(messageErreur(code, t), gen); return; }
@@ -363,7 +363,7 @@ static void ecouterPuisReflechir(uint32_t gen) {
   audio::bip(784, 50, 0.12f);
   ui::activite(A_REFLECHIT);
   Tampon t;
-  int code = relais("ecoute", "POST", "audio/wav", wav, taille, t, 30000);
+  int code = relaisRapide("ecoute", "POST", "audio/wav", wav, taille, t, 30000);
   free(wav);
   if (gen != generation) return;
   if (code != 200) { probleme(messageErreur(code, t), gen); return; }

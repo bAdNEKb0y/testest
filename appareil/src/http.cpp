@@ -67,3 +67,80 @@ int relais(const char *action, const char *methode, const char *typeContenu, con
   String url = R.serveur + (R.serveur.indexOf('?') >= 0 ? "&a=" : "?a=") + action + suite;
   return requete(url, methode, typeContenu, corps, n, sortie, delaiMs, true);
 }
+
+// ---------------------------------------------------------------- voie rapide
+// Pendant une conversation, le boîtier enchaîne : ta voix → la réponse → sa voix (une ou plusieurs phrases).
+// Rouvrir une connexion sécurisée coûte environ une demi-seconde à chaque fois sur l'ESP32 : on garde donc
+// UNE connexion au relais ouverte pour ces appels-là (esp_http_client_perform la réutilise d'un appel à l'autre),
+// et on la rouvre seulement si le serveur l'a fermée.
+static esp_http_client_handle_t voie = nullptr;
+static String voieServeur;
+static uint32_t voieDernier = 0;
+static SemaphoreHandle_t voieVerrou = nullptr;
+
+static esp_err_t voieEvenement(esp_http_client_event_t *e) {
+  if (e->event_id == HTTP_EVENT_ON_DATA && e->user_data && e->data_len > 0) {
+    Tampon *t = (Tampon *)e->user_data;
+    if (t->n < 3 * 1024 * 1024) t->ajouter((const uint8_t *)e->data, e->data_len);
+  }
+  return ESP_OK;
+}
+static void voieFermer() {
+  if (voie) { esp_http_client_cleanup(voie); voie = nullptr; }
+  voieDernier = 0;
+}
+
+static int voieEssai(const String &url, const char *methode, const char *typeContenu, const uint8_t *corps, size_t n,
+                     Tampon &sortie, int delaiMs) {
+  sortie.liberer();
+  if (!voie) {
+    esp_http_client_config_t c = {};
+    c.url = url.c_str();
+    c.timeout_ms = delaiMs;
+    c.crt_bundle_attach = esp_crt_bundle_attach;
+    c.buffer_size = 4096;
+    c.buffer_size_tx = 2048;
+    c.user_agent = "Komi/1.2";
+    c.keep_alive_enable = true;
+    c.event_handler = voieEvenement;
+    voie = esp_http_client_init(&c);
+    if (!voie) return 0;
+    voieServeur = R.serveur;
+  } else {
+    esp_http_client_set_url(voie, url.c_str());
+    esp_http_client_set_timeout_ms(voie, delaiMs);
+  }
+  esp_http_client_set_user_data(voie, &sortie);
+  bool post = strcmp(methode, "POST") == 0;
+  esp_http_client_set_method(voie, post ? HTTP_METHOD_POST : HTTP_METHOD_GET);
+  if (typeContenu) esp_http_client_set_header(voie, "Content-Type", typeContenu);
+  else esp_http_client_delete_header(voie, "Content-Type");
+  if (R.code.length()) esp_http_client_set_header(voie, "X-Nexxus-Code", R.code.c_str());
+  esp_http_client_set_post_field(voie, post && corps ? (const char *)corps : nullptr, post && corps ? (int)n : 0);
+  esp_err_t err = esp_http_client_perform(voie);
+  esp_http_client_set_user_data(voie, nullptr);
+  esp_http_client_set_post_field(voie, nullptr, 0);   // le corps appartient à l'appelant : on ne le garde pas
+  if (err != ESP_OK) { voieFermer(); return 0; }
+  voieDernier = millis();
+  return esp_http_client_get_status_code(voie);
+}
+
+int relaisRapide(const char *action, const char *methode, const char *typeContenu, const uint8_t *corps, size_t n, Tampon &sortie,
+                 int delaiMs, const String &suite) {
+  if (!R.serveur.length()) return -1;
+  if (!voieVerrou) voieVerrou = xSemaphoreCreateMutex();
+  xSemaphoreTake(voieVerrou, portMAX_DELAY);
+  if (WiFi.status() != WL_CONNECTED) { voieFermer(); xSemaphoreGive(voieVerrou); return 0; }
+  String url = R.serveur + (R.serveur.indexOf('?') >= 0 ? "&a=" : "?a=") + action + suite;
+  // adresse du relais changée, ou connexion inactive depuis un moment (les serveurs la ferment après quelques secondes)
+  if (voie && (voieServeur != R.serveur || millis() - voieDernier > 4000)) voieFermer();
+  bool reutilisee = voie != nullptr;
+  uint32_t debut = millis();
+  int code = voieEssai(url, methode, typeContenu, corps, n, sortie, delaiMs);
+  // échec immédiat sur une connexion réutilisée = le serveur l'avait fermée : on réessaie une fois avec une neuve.
+  // (un échec lent, comme un délai dépassé, n'est pas réessayé : la question ne doit pas partir deux fois)
+  if (code == 0 && reutilisee && millis() - debut < 2500 && WiFi.status() == WL_CONNECTED)
+    code = voieEssai(url, methode, typeContenu, corps, n, sortie, delaiMs);
+  xSemaphoreGive(voieVerrou);
+  return code;
+}
