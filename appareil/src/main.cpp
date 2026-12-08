@@ -565,14 +565,20 @@ static void carteConfig() {
   c->type = "config"; c->locale = true;
   std::vector<Bloc> p;
   String mdp = reseau::mdpAP();
-  String lisible = mdp.length() == 8 ? mdp.substring(0, 4) + " " + mdp.substring(4) : mdp;   // affiché en deux groupes, à taper sans l'espace
-  p.push_back(bloc(B_LIGNE, "", "Mot de passe", lisible));
-  p.push_back(bloc(B_QR, "WIFI:T:WPA;S:" + reseau::nomAP() + ";P:" + mdp + ";;"));
+  if (mdp.length()) {
+    String lisible = mdp.length() == 8 ? mdp.substring(0, 4) + " " + mdp.substring(4) : mdp;   // affiché en deux groupes, à taper sans l'espace
+    p.push_back(bloc(B_LIGNE, "", "Mot de passe", lisible));
+    p.push_back(bloc(B_QR, "WIFI:T:WPA;S:" + reseau::nomAP() + ";P:" + mdp + ";;"));
+  } else {   // tout premier réglage : Wi-Fi sans mot de passe
+    p.push_back(bloc(B_LIGNE, "", "Mot de passe", "aucun"));
+    p.push_back(bloc(B_QR, "WIFI:T:nopass;S:" + reseau::nomAP() + ";;"));
+  }
   p.push_back(bloc(B_LIGNE, "", "Wi-Fi", reseau::nomAP()));
   p.push_back(bloc(B_TITRE, "Connecte ton téléphone"));
-  p.push_back(bloc(B_TEXTE, "Scanne le code avec l'appareil photo, ou choisis " + reseau::nomAP() + " dans le Wi-Fi du téléphone et tape le mot de passe (sans l'espace)."));
+  p.push_back(bloc(B_TEXTE, mdp.length() ? "Scanne le code avec l'appareil photo, ou choisis " + reseau::nomAP() + " dans le Wi-Fi du téléphone et tape le mot de passe (sans l'espace)."
+                                         : "Scanne le code avec l'appareil photo, ou choisis " + reseau::nomAP() + " dans le Wi-Fi du téléphone : il n'y a pas de mot de passe."));
   p.push_back(bloc(B_TEXTE, "La page de réglages s'ouvre toute seule. Sinon, va sur 192.168.4.1 et ajoute ton Wi-Fi."));
-  p.push_back(bloc(B_TEXTE, "« Connexion impossible » ? Dans le Wi-Fi du téléphone, oublie " + reseau::nomAP() + " (il garde un ancien mot de passe), puis reconnecte-toi."));
+  p.push_back(bloc(B_TEXTE, "Ça ne marche toujours pas ? Avec une appli Bluetooth (Serial Bluetooth Terminal, Bluefruit Connect), connecte-toi à « Komi », envoie « code » suivi du code affiché, puis : wifi NomDeTaBox;motdepasse"));
   c->pages.push_back(p);
   ui::montrerCarte(c);
 }

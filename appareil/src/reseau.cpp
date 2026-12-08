@@ -27,6 +27,7 @@ static DNSServer dns;
 static WiFiMulti multi;
 static volatile bool apActif = false, relancer = false, essaiForce = false;
 static String apNom, apMdp;
+static bool apOuvert = false;
 static uint32_t connecteDepuis = 0;
 
 bool reseau::connecte() { return WiFi.status() == WL_CONNECTED; }
@@ -40,9 +41,10 @@ String reseau::erreurWifi() { return derniereErreur; }
 void reseau::reconnecter() { relancer = true; }
 
 // ------------------------------------------------------------------ sécurité de la page
+// sans code seulement pendant le tout premier réglage (Wi-Fi ouvert) ; ensuite, même depuis le Wi-Fi du boîtier, il faut le code
 static bool depuisAP() {
   IPAddress c = serveur.client().remoteIP();
-  return apActif && c[0] == 192 && c[1] == 168 && c[2] == 4;
+  return apActif && apOuvert && c[0] == 192 && c[1] == 168 && c[2] == 4;
 }
 // anti-devinette : au-delà de 20 refus en 5 minutes, la page se ferme 5 minutes
 static uint32_t refusDebut = 0, bloqueJusqua = 0; static int refus = 0;
@@ -224,9 +226,14 @@ static void ouvrirAP() {
   if (apActif) return;
   uint64_t mac = ESP.getEfuseMac();
   char nom[20];
-  snprintf(nom, sizeof nom, "Komi-%04X", (unsigned)((mac >> 32) & 0xFFFF));
+  // tout premier réglage (aucun réseau connu) : Wi-Fi OUVERT, sans mot de passe. Plus rien à taper, et le téléphone
+  // ne peut pas réessayer un ancien mot de passe gardé en mémoire (le nom est différent).
+  // Le reste du temps : Wi-Fi protégé par 8 chiffres, et la page demande le code du boîtier.
+  apOuvert = R.reseaux.empty();
+  snprintf(nom, sizeof nom, apOuvert ? "Komi-Install-%04X" : "Komi-%04X", (unsigned)((mac >> 32) & 0xFFFF));
   apNom = nom;
-  if (!apMdp.length()) {
+  if (apOuvert) apMdp = "";
+  else if (!apMdp.length()) {
     // mot de passe tiré une seule fois puis gardé : il ne change plus à chaque redémarrage
     Preferences pr;
     pr.begin("komiap", false);
@@ -245,7 +252,8 @@ static void ouvrirAP() {
   WiFi.setAutoReconnect(false);
   WiFi.disconnect(false);
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP(apNom.c_str(), apMdp.c_str(), 6);   // canal 6, fixe
+  bool ok = WiFi.softAP(apNom.c_str(), apOuvert ? nullptr : apMdp.c_str(), 6);   // canal 6, fixe
+  if (!ok) { Serial.println("[wifi] le Wi-Fi de réglage n'a pas démarré, nouvel essai"); delay(300); WiFi.softAP(apNom.c_str(), apOuvert ? nullptr : apMdp.c_str(), 6); }
   delay(100);
   WiFi.setSleep(false);                  // pas de mise en veille du Wi-Fi pendant l'installation : le téléphone ne décroche plus
   WiFi.setTxPower(WIFI_POWER_15dBm);     // un peu moins fort : moins de pics de courant (le boîtier est à côté du téléphone)
@@ -272,6 +280,13 @@ static void chargerReseaux() {
 
 static void tacheReseau(void *) {
   WiFi.persistent(false);
+  // ce qui se passe avec le téléphone, dit à l'écran : on voit tout de suite où ça bloque
+  WiFi.onEvent([](WiFiEvent_t e, WiFiEventInfo_t) {
+    if (!apActif) return;
+    if (e == ARDUINO_EVENT_WIFI_AP_STACONNECTED) { Serial.println("[wifi] un téléphone se connecte"); ui::sousTitre("Téléphone connecté au Wi-Fi " + apNom + "…", 4000); }
+    else if (e == ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED) { Serial.println("[wifi] adresse donnée au téléphone"); ui::sousTitre("C'est bon ! Ouvre 192.168.4.1 si la page ne s'ouvre pas.", 8000); }
+    else if (e == ARDUINO_EVENT_WIFI_AP_STADISCONNECTED) { Serial.println("[wifi] téléphone déconnecté"); ui::sousTitre("Téléphone déconnecté du boîtier.", 3000); }
+  });
   WiFi.setHostname("komi");
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);   // Wi-Fi toujours réveillé : réponses plus rapides, moins de coupures avec certaines box (consomme un peu plus)
