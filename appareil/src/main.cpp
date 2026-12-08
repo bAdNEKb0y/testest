@@ -1254,10 +1254,11 @@ void loop() {
   if (pmuOk && m - dernierPwr > 100) {
     dernierPwr = m;
     pmu.getIrqStatus();
-    if (pmu.isPekeyShortPressIrq()) {
+    // les 5 premières secondes, l'appui qui a allumé la carte ne compte pas (sinon elle se met en veille dès le départ)
+    if (pmu.isPekeyShortPressIrq() && m - debutBoucle > 5000) {
       if (ecranEteint || ui::enVeille()) allumerEcran();
       else if (installationWifi()) { allumerEcran(); carteConfig(); ui::sousTitre("Je reste allumé pendant l'installation du Wi-Fi.", 3500); }
-      else { cerveau::taire(); ui::fermerCarte(); ui::modeVeille(true); veilleForcee = true; }
+      else { cerveau::taire(); ui::fermerCarte(); ui::applis(false); ui::modeVeille(true); veilleForcee = true; ui::sousTitre("Veille (bouton PWR) · touche-moi pour me réveiller", 2500); }
     }
     pmu.clearIrqStatus();
   }
@@ -1413,10 +1414,11 @@ void loop() {
   String typeOuvert = ui::typeCarte();
   bool lampe = typeOuvert == "lampe";
   if (lampe || (typeOuvert == "metronome" && ui::metroMarche) || typeOuvert == "accordeur" || typeOuvert == "radar" || typeOuvert == "snake" || ui::pomoMarche) derniereActivite = m;
+  if (ui::applisOuvertes() || m - debutBoucle < 60000) derniereActivite = m;   // grille d'applis ouverte, ou première minute : pas de veille
   // veille : grande heure, météo et petits yeux, écran plus sombre
   if (installationWifi()) veilleForcee = false;   // jamais de veille pendant l'installation du Wi-Fi
   bool enVeille = !installationWifi() && (veilleForcee || (R.veille > 0 && inactif > (uint32_t)R.veille * 60000) || (nuit && inactif > 30000));
-  if (enVeille != ui::enVeille() && !ui::carteOuverte()) ui::modeVeille(enVeille);
+  if (enVeille != ui::enVeille() && !ui::carteOuverte() && !(enVeille && ui::applisOuvertes())) ui::modeVeille(enVeille);
   if (nuit && inactif > 30000) lum = 10;
   else if (nuit) lum = std::min(R.luminosite, 60);
   else if (enVeille) lum = std::min(lum, 70);
