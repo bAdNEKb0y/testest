@@ -630,18 +630,14 @@ static void carteJeu(const char *type) {
   c->pages.push_back({bloc(B_TITRE, type)});
   ui::montrerCarte(c);
 }
-// petit tutoriel : au tout premier démarrage, et depuis l'appli « Aide »
+// tutoriel des gestes (au tout premier démarrage, et depuis l'appli « Aide ») : l'écran montre chaque geste et attend qu'on le fasse
 static void carteTuto() {
   Carte *c = new Carte();
-  c->type = "fiche"; c->locale = true;
-  c->pages.push_back({bloc(B_SOUS, "Bienvenue · 1/5"), bloc(B_TITRE, "Salut, je suis " + R.nom + " !"), bloc(B_TEXTE, "Je suis ton assistant. Je t'écoute, je te réponds et je fais les choses pour toi."), bloc(B_PETIT, "Glisse vers la gauche pour la suite")});
-  c->pages.push_back({bloc(B_SOUS, "Me parler · 2/5"), bloc(B_TITRE, "Touche mes yeux"), bloc(B_TEXTE, "Puis parle normalement. Par exemple :"),
-                      bloc(B_PUCE, "« Réveille-moi à 7 h »"), bloc(B_PUCE, "« Quel temps demain ? »"), bloc(B_PUCE, "« Mets la radio »")});
-  c->pages.push_back({bloc(B_SOUS, "Mes applis · 3/5"), bloc(B_TITRE, "Glisse sur mon visage"), bloc(B_TEXTE, "Toutes mes applis apparaissent, comme sur une montre. Touche une icône pour l'ouvrir, glisse à droite pour revenir.")});
-  c->pages.push_back({bloc(B_SOUS, "Le bouton · 4/5"), bloc(B_TITRE, "Le bouton sur le côté"), bloc(B_PUCE, "Un clic : je t'écoute"), bloc(B_PUCE, "Deux clics : je change de caractère"), bloc(B_PUCE, "Appui long : mes infos")});
-  Bloc fin = bloc(B_BOUTON, "C'est parti !"); fin.id = "tuto_fini";
-  c->pages.push_back({bloc(B_SOUS, "Mes réglages · 5/5"), bloc(B_TITRE, "Sur ton téléphone"), bloc(B_TEXTE, "Ouvre komi.local sur le même Wi-Fi. Identifiant : komi, code : " + R.pin + "."), fin});
+  c->type = "gestes"; c->locale = true;
+  c->pages.push_back({bloc(B_TITRE, "Salut, je suis " + R.nom + " !"),
+                      bloc(B_TEXTE, "Mes réglages : komi.local sur le même Wi-Fi, identifiant komi, code " + R.pin + ".")});
   ui::montrerCarte(c);
+  ui::humeur(H_CONTENT, 2000);
 }
 // après une mise à jour : ce qui a changé (une seule fois)
 static const char *NOUVEAUTES[] = {
@@ -1150,6 +1146,7 @@ void loop() {
   bool boot = digitalRead(BOUTON_BOOT) == LOW;
   if (boot && !bootAvant) {
     if (ecoleActif) { dernierBoot = m; bootLongFait = false; clicEnAttente = 0; }
+    else if (ui::carteEst("gestes")) { dernierBoot = m; bootLongFait = true; clicEnAttente = 0; allumerEcran(); ui::gesteTuto('B'); }
     else if (clicEnAttente && m - clicEnAttente < 380) { clicEnAttente = 0; bootLongFait = true; allumerEcran(); personnaliteSuivante(); }
     else { dernierBoot = m; bootLongFait = false; }
   }
@@ -1189,7 +1186,8 @@ void loop() {
       ui::bulleX = ax; ui::bulleY = ay;
       float a = sqrtf(ax * ax + ay * ay + az * az);
       compterPas(a, m);
-      if (fabsf(a - accPrec) > 0.9f && m - derniereSecousse > 4000 && !cerveau::occupe() && !nePasDeranger() && m - dernierPas > 2000) {
+      if (fabsf(a - accPrec) > 0.6f && ui::carteEst("gestes")) { allumerEcran(); ui::gesteTuto('S'); }
+      else if (fabsf(a - accPrec) > 0.9f && m - derniereSecousse > 4000 && !cerveau::occupe() && !nePasDeranger() && m - dernierPas > 2000) {
         derniereSecousse = m;
         allumerEcran();
         ui::humeur(H_SURPRIS, 2500);

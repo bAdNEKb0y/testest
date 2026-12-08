@@ -349,6 +349,32 @@ static uint32_t spAppui = 0, spAime = 0; static int spDernier = -1;
 static float spAngle = 0;
 // pile ou face
 static uint32_t pcDebut = 0; static int pcRes = 0, pcLances = 0;
+// ------------------------------------------------------------------ tutoriel des gestes : on montre le geste, on attend que tu le fasses
+// T toucher, L appui long, H glisser sur le côté, U glisser vers le haut, D tirer vers le bas, B bouton BOOT, S secousse
+struct EtapeGeste { const char *titre, *consigne, *bravo, *aide; char attendu; };
+static const EtapeGeste ETAPES_GESTES[] = {
+  {"Touche-moi", "Un petit toucher sur l'écran : c'est comme ça que tu me parles.", "Bien joué ! Après, tu n'as plus qu'à parler.", "Juste un petit toucher, sans glisser.", 'T'},
+  {"Appui long", "Garde le doigt posé sur l'écran une seconde.", "Un câlin ! J'adore ça.", "Garde le doigt posé un peu plus longtemps.", 'L'},
+  {"Glisse sur le côté", "Fais glisser ton doigt vers la gauche ou la droite.", "Sur mon visage, ça ouvre toutes mes applis.", "Glisse bien sur le côté, d'un bord à l'autre.", 'H'},
+  {"Glisse vers le haut", "Fais glisser ton doigt du bas vers le haut.", "Ça fait défiler une fiche, ou rouvre la dernière.", "Pars du bas et monte jusqu'en haut.", 'U'},
+  {"Tire vers le bas", "Fais glisser ton doigt du haut vers le bas.", "Ça ferme une fiche quand tu as fini.", "Pars du haut et descends jusqu'en bas.", 'D'},
+  {"Le bouton du côté", "Appuie une fois sur le bouton BOOT, sur le côté.", "Un clic : je t'écoute. Deux clics : je change de caractère.", "C'est le petit bouton sur le côté du boîtier.", 'B'},
+  {"Secoue-moi", "Secoue-moi doucement, comme une maraca.", "Wouah ! J'ai le tournis.", "Un peu plus fort, mais doucement quand même !", 'S'},
+};
+static const int NB_GESTES = sizeof(ETAPES_GESTES) / sizeof(ETAPES_GESTES[0]);
+static int tgEtape = 0;
+static uint32_t tgEtapeDebut = 0, tgReussi = 0, tgRate = 0, tgT0 = 0;
+static bool tgAppui = false, tgLong = false;
+static int tgX0 = 0, tgY0 = 0, tgX = 0, tgY = 0;
+static void gesteFait(char g) {
+  if (tgEtape >= NB_GESTES || tgReussi || !g) return;
+  if (g == ETAPES_GESTES[tgEtape].attendu) {
+    tgReussi = millis(); tgRate = 0;
+    if (ui::surSon) ui::surSon(tgEtape == NB_GESTES - 1 ? "gagne" : "bon");
+    ui::humeur(g == 'L' ? H_AMOUR : g == 'S' ? H_SURPRIS : H_CONTENT, 1600);
+  } else tgRate = millis();
+}
+void ui::gesteTuto(char g) { VERROU; if (carte && carteVisible && carte->type == "gestes") { derniereAction = millis(); gesteFait(g); } }
 // roue
 static std::vector<String> rOptions; static int rGagnant = 0; static uint32_t rDebut = 0; static float rDepart = 0, rFin = 0;
 static const uint16_t ROUE_C[] = {0xFA6F, 0xFD20, 0xFEA0, 0x4F50, 0x3D7F, 0x8A7F, 0xE8EC, 0x1DCA};
@@ -837,6 +863,7 @@ void ui::montrerCarte(Carte *c) {
   if (c->type == "sport") ui::sport();
   if (c->type == "reflexes") { rfEtat = 0; rfEssais = rfTotal = 0; }
   if (c->type == "piece") pcDebut = 0;
+  if (c->type == "gestes") { tgEtape = 0; tgEtapeDebut = millis(); tgReussi = tgRate = 0; tgAppui = tgLong = false; }
   if (c->type == "roue" && !rDebut) { rOptions = {"Oui", "Non", "Peut-être", "Demain"}; }
   if (c->type == "metronome") { metroMarche = false; metroNum = 0; }
   if (c->type == "radar") radarN = 0;
@@ -1061,6 +1088,28 @@ static void tape(int x, int y) {
 
 void ui::toucher(int x, int y, bool presse, uint32_t t) {
   VERROU;
+  if (carte && carteVisible && carte->type == "gestes" && carteY < HAUT_CARTE + 4) {
+    derniereAction = millis();
+    if (presse && !tgAppui) { tgAppui = true; tgLong = false; tgX0 = tgX = x; tgY0 = tgY = y; tgT0 = t; return; }
+    if (presse) {
+      tgX = x; tgY = y;
+      int dx = x - tgX0, dy = y - tgY0;
+      if (!tgLong && dx * dx + dy * dy < 400 && t - tgT0 > 700) { tgLong = true; gesteFait('L'); }
+      return;
+    }
+    if (!tgAppui) return;
+    tgAppui = false;
+    if (tgLong) return;
+    int dx = tgX - tgX0, dy = tgY - tgY0;
+    char g = 0;
+    if (dx * dx + dy * dy < 400) g = 'T';
+    else if (abs(dx) > abs(dy)) g = abs(dx) > 60 ? 'H' : 0;
+    else g = dy < -60 ? 'U' : dy > 60 ? 'D' : 0;
+    if (tgEtape >= NB_GESTES) { if (g == 'T' && millis() - tgEtapeDebut > 600 && ui::surBouton) ui::surBouton("tuto_fini"); return; }
+    if (g == 'T' && tgY0 > HAUT_CARTE + 262 && ETAPES_GESTES[tgEtape].attendu != 'T' && !tgReussi) { tgEtape++; tgEtapeDebut = millis(); tgRate = 0; return; }   // « passer »
+    gesteFait(g);
+    return;
+  }
   if (carte && carteVisible && carte->type == "dessin" && carteY < HAUT_CARTE + 4) {
     if (!feuille) { feuille = (uint16_t *)malloc(ECRAN * ECRAN * 2); if (feuille) memset(feuille, 0, ECRAN * ECRAN * 2); }
     derniereAction = millis();
@@ -1552,6 +1601,132 @@ static void dessinerPage(int idx, int dx, int base) {
   }
 }
 
+// tutoriel des gestes : un doigt animé montre le geste, puis on attend que tu le fasses
+static void doigt(int x, int y, float appuye, float a = 1) {
+  g->fillCircle(x, y, 18, attenue(accent, 0.18f * a));
+  g->fillCircle(x, y, (int)(14 - 3 * appuye), melange(FOND_CARTE, BLANC, 0.92f * a));
+  g->drawCircle(x, y, 18, attenue(accent, 0.8f * a));
+}
+static void coche(int cx, int cy, int r, uint16_t c) {
+  g->fillCircle(cx, cy, r, c);
+  float k = r / 40.f;
+  for (int e = -3; e <= 3; e++) {
+    g->drawLine(cx - 18 * k, cy + e, cx - 5 * k, cy + 13 * k + e, BLANC);
+    g->drawLine(cx - 5 * k, cy + 13 * k + e, cx + 20 * k, cy - 14 * k + e, BLANC);
+  }
+}
+static void boitier(int cx, int cy, uint16_t c) {   // le boîtier vu de face, avec ses deux boutons sur le côté droit
+  g->drawCircle(cx, cy, 46, c); g->drawCircle(cx, cy, 45, c);
+  g->fillCircle(cx - 14, cy - 6, 5, c); g->fillCircle(cx + 14, cy - 6, 5, c);   // ses yeux
+}
+static void dessinerGestes(int top, uint32_t m) {
+  const uint16_t VERT = 0x1DCA, ORANGE = 0xFD20;
+  int cx = CENTRE, cy = top + 162;
+  // progression
+  int n = NB_GESTES, px0 = CENTRE - (n - 1) * 9;
+  for (int i = 0; i < n; i++) {
+    bool fait = i < tgEtape || (i == tgEtape && tgReussi);
+    g->fillCircle(px0 + i * 18, top + 30, i == tgEtape ? 5 : 3, fait ? VERT : i == tgEtape ? accent : 0x4228);
+  }
+  if (tgReussi && m - tgReussi > 1700 && tgEtape < NB_GESTES) { tgEtape++; tgReussi = 0; tgRate = 0; tgEtapeDebut = m; }
+  if (tgEtape >= NB_GESTES) {   // fin : bravo, et où trouver les réglages
+    texteCentre(F_SOUS, "Bravo !", CENTRE, top + 62, accent);
+    texteCentre(F_TITRE, "Tu connais mes gestes", CENTRE, top + 94, BLANC);
+    float e = clampf((m - tgEtapeDebut) / 400.f, 0, 1);
+    coche(cx, top + 146, (int)(36 * (1 - powf(1 - e, 3))) + 1, VERT);
+    String info = carte->pages.size() && carte->pages[0].size() > 1 ? carte->pages[0][1].t : String("");
+    int y = top + 206;
+    for (auto &l : couper(F_PETIT, info, 330, 2)) { texteCentre(F_PETIT, l, CENTRE, y, GRIS_CLAIR); y += 19; }
+    g->fillRoundRect(CENTRE - 92, top + 240, 184, 40, 20, 0x10A2);
+    g->drawRoundRect(CENTRE - 92, top + 240, 184, 40, 20, attenue(accent, 0.7f));
+    texteCentre(F_TEXTE, "C'est parti !", CENTRE, top + 267, BLANC);
+    return;
+  }
+  const EtapeGeste &E = ETAPES_GESTES[tgEtape];
+  String sous = String(tgEtape == 0 ? "Bienvenue · geste " : "Geste ") + (tgEtape + 1) + "/" + n;
+  texteCentre(F_SOUS, sous, CENTRE, top + 62, accent);
+  texteCentre(F_TITRE, E.titre, CENTRE, top + 94, BLANC);
+  uint32_t e = m - tgEtapeDebut;
+  if (tgReussi) {
+    float k = clampf((m - tgReussi) / 350.f, 0, 1);
+    coche(cx, cy - 4, (int)(40 * (1 - powf(1 - k, 3))) + 1, VERT);
+  } else switch (E.attendu) {
+    case 'T': {
+      float p = (e % 1500) / 1500.f;
+      float press = p > 0.3f && p < 0.45f ? 1 : 0;
+      if (p > 0.38f) { float r = 20 + 70 * (p - 0.38f); g->drawCircle(cx, cy, (int)r, attenue(accent, 1 - (p - 0.38f) / 0.62f)); }
+      doigt(cx, cy, press, p < 0.15f ? p / 0.15f : p > 0.85f ? (1 - p) / 0.15f : 1);
+      break;
+    }
+    case 'L': {
+      float p = (e % 2200) / 2200.f, rempli = clampf((p - 0.1f) / 0.55f, 0, 1);
+      g->drawCircle(cx, cy, 34, 0x2945);
+      if (rempli > 0) arcRapide(cx, cy, 36, 31, -90, -90 + 360 * rempli, accent);
+      doigt(cx, cy, p > 0.1f && p < 0.75f ? 1 : 0, p > 0.85f ? (1 - p) / 0.15f : 1);
+      if (rempli >= 1) {   // un petit cœur au-dessus
+        int hy = cy - 46 - (int)(4 * clampf((p - 0.65f) / 0.2f, 0, 1));
+        g->fillCircle(cx - 6, hy, 7, 0xFA6F); g->fillCircle(cx + 6, hy, 7, 0xFA6F);
+        g->fillTriangle(cx - 13, hy + 2, cx + 13, hy + 2, cx, hy + 16, 0xFA6F);
+      }
+      break;
+    }
+    case 'H': case 'U': case 'D': {
+      float p = (e % 1700) / 1700.f, t = clampf((p - 0.12f) / 0.55f, 0, 1);
+      t = t * t * (3 - 2 * t);
+      int ax, ay, bx, by;
+      if (E.attendu == 'H') { ax = cx + 95; ay = cy; bx = cx - 95; by = cy; }
+      else if (E.attendu == 'U') { ax = cx; ay = cy + 40; bx = cx; by = cy - 40; }
+      else { ax = cx; ay = cy - 40; bx = cx; by = cy + 40; }
+      // le chemin, en pointillés
+      for (int i = 0; i <= 10; i++) g->fillCircle(ax + (bx - ax) * i / 10, ay + (by - ay) * i / 10, 2, 0x2945);
+      // flèche au bout
+      float ux = (bx - ax) / 80.f, uy = (by - ay) / 80.f;
+      if (E.attendu == 'H') { ux = (bx - ax) / 190.f; uy = 0; }
+      g->fillTriangle(bx + ux * 14, by + uy * 14, bx - ux * 2 - uy * 9, by - uy * 2 + ux * 9, bx - ux * 2 + uy * 9, by - uy * 2 - ux * 9, attenue(accent, 0.7f));
+      int x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
+      for (int k = 1; k <= 4; k++) {   // traînée
+        float tk = clampf(t - k * 0.06f, 0, 1);
+        if (t > 0.01f && t < 0.99f) g->fillCircle(ax + (bx - ax) * tk, ay + (by - ay) * tk, 10 - k * 2, attenue(accent, 0.5f - k * 0.1f));
+      }
+      float a = p < 0.08f ? p / 0.08f : p > 0.8f ? clampf((0.95f - p) / 0.15f, 0, 1) : 1;
+      doigt(x, y, t > 0 && t < 1 ? 1 : 0, a);
+      break;
+    }
+    case 'B': {
+      float p = (e % 1400) / 1400.f;
+      boitier(cx - 20, cy, GRIS_CLAIR);
+      int enfonce = p > 0.45f && p < 0.6f ? 4 : 0;
+      g->fillRoundRect(cx + 24 - enfonce, cy - 22, 9, 18, 3, accent);   // BOOT
+      g->fillRoundRect(cx + 24, cy + 6, 9, 14, 3, GRIS);                // PWR
+      int fx = cx + 62 + (int)(10 * sinf(p * 2 * PI));
+      g->fillTriangle(fx - 14, cy - 13, fx, cy - 21, fx, cy - 5, accent);
+      g->fillRect(fx, cy - 15, 18, 5, accent);
+      texte(F_PETIT, "BOOT", cx + 56, cy - 30, accent);
+      break;
+    }
+    case 'S': {
+      float p = (e % 1600) / 1600.f;
+      float amp = p < 0.6f ? sinf(p / 0.6f * PI) : 0;
+      int dx = (int)(16 * amp * sinf(e * 0.045f));
+      boitier(cx + dx, cy, GRIS_CLAIR);
+      if (amp > 0.2f) for (int sgn = -1; sgn <= 1; sgn += 2) {
+        uint16_t c = attenue(accent, amp);
+        g->drawLine(cx + sgn * 62, cy - 16, cx + sgn * 70, cy - 6, c); g->drawLine(cx + sgn * 70, cy - 6, cx + sgn * 62, cy + 4, c);
+        g->drawLine(cx + sgn * 72, cy - 10, cx + sgn * 80, cy, c); g->drawLine(cx + sgn * 80, cy, cx + sgn * 72, cy + 10, c);
+      }
+      break;
+    }
+  }
+  // consigne, ou bravo, ou « presque »
+  bool rate = tgRate && m - tgRate < 1800 && !tgReussi;
+  const char *msg = tgReussi ? E.bravo : rate ? E.aide : E.consigne;
+  uint16_t c = tgReussi ? VERT : rate ? ORANGE : GRIS_CLAIR;
+  int y = top + 240;
+  auto lignes = couper(F_SOUS, msg, 320, 2);
+  if (lignes.size() == 1) y += 11;
+  for (auto &l : lignes) { texteCentre(F_SOUS, l, CENTRE, y, c); y += 23; }
+  if (E.attendu != 'T' && !tgReussi) texteCentre(F_PETIT, "passer »", CENTRE, top + 283, GRIS);
+}
 static void carteHeure(int base) {
   time_t t = time(nullptr);
   struct tm tm;
@@ -1803,7 +1978,7 @@ void ui::dessiner(uint32_t m) {
   }
   // fermeture automatique quand on ne s'en sert plus
   if (carte && carteVisible && !appui && act != A_PARLE && act != A_ECOUTE && act != A_REFLECHIT) {
-    bool garde = carte->type == "config" || carte->type == "test" || carte->type == "dessin" || carte->type == "minuteur" || carte->type == "lampe" || carte->type == "respiration" || (carte->type == "chrono" && chronoMarche) || carte->type == "tables" || carte->type == "blindtest" || carte->type == "pas" || carte->type == "bruit" || carte->type == "niveau" || carte->type == "reflexes" || carte->type == "calcul" || carte->type == "spotify" || carte->type == "metronome" || carte->type == "accordeur" || carte->type == "radar" || carte->type == "pomodoro" || carte->type == "snake" || carte->type == "piece" || carte->type == "roue" || (carte->type == "sport" && sportEtape < (int)carte->pages.size());
+    bool garde = carte->type == "config" || carte->type == "test" || carte->type == "dessin" || carte->type == "minuteur" || carte->type == "lampe" || carte->type == "respiration" || (carte->type == "chrono" && chronoMarche) || carte->type == "tables" || carte->type == "blindtest" || carte->type == "pas" || carte->type == "bruit" || carte->type == "niveau" || carte->type == "reflexes" || carte->type == "calcul" || carte->type == "spotify" || carte->type == "metronome" || carte->type == "accordeur" || carte->type == "radar" || carte->type == "pomodoro" || carte->type == "snake" || carte->type == "piece" || carte->type == "roue" || carte->type == "gestes" || (carte->type == "sport" && sportEtape < (int)carte->pages.size());
     uint32_t delai = garde ? 0 : (carte->type == "heure" ? 25000 : 60000);
     if (delai && m - derniereAction > delai) carteVisible = false;
   }
@@ -2156,6 +2331,8 @@ void ui::dessiner(uint32_t m) {
         texteCentre(F_FORT, "Touche pour lancer", CENTRE, top + 250, BLANC);
       }
       if (!pcDebut || t >= 1) texteCentre(F_SOUS, "Pile ou face", CENTRE, top + 36, accent);
+    } else if (carte->type == "gestes") {
+      dessinerGestes(top, m);
     } else if (carte->type == "roue") {
       int n = rOptions.size(); if (n < 2) { rOptions = {"Oui", "Non"}; n = 2; }
       uint32_t e = rDebut ? m - rDebut : 99999;
@@ -2413,7 +2590,7 @@ void ui::dessiner(uint32_t m) {
     }
     // astuces les premières fois
     uint32_t depuis = m - carteOuverteA;
-    if (nbCartesVues <= 3 && depuis < 5000 && carte->type != "config" && carte->type != "minuteur")
+    if (nbCartesVues <= 3 && depuis < 5000 && carte->type != "config" && carte->type != "minuteur" && carte->type != "gestes")
       texteCentre(F_PETIT, "glisse vers le bas pour fermer", CENTRE, top + 31, attenue(GRIS, depuis < 4000 ? 1 : (5000 - depuis) / 1000.f));
     if (n > 1 && page == 0 && depuis < 6000 && nbCartesVues <= 4)
       texteCentre(F_PETIT, "glisse sur le côté »", CENTRE, 430, attenue(accent, 0.8f));
