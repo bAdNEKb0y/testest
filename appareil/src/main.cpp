@@ -516,6 +516,29 @@ static void transformerToucher(int16_t &x, int16_t &y, int sens) {
   if (sens & 2) y = ECRAN - 1 - y;
 }
 static int16_t calX[3], calY[3];
+// ------------------------------------------------------------------ toucher lu à part, souvent : aucun toucher court n'est raté, même quand l'image est lente
+static portMUX_TYPE muxTactile = portMUX_INITIALIZER_UNLOCKED;
+static volatile bool tPresse = false, tVu = false, tManque = false;
+static volatile int16_t tX = 0, tY = 0, tManqueX = 0, tManqueY = 0;
+static void tacheTactile(void *) {
+  uint8_t trous = 0;
+  while (true) {
+    int16_t x[2] = {0, 0}, y[2] = {0, 0};
+    bool p = tactile.getPoint(x, y, 1) > 0;
+    if (p && (x[0] < -20 || y[0] < -20 || x[0] > ECRAN + 20 || y[0] > ECRAN + 20)) p = false;   // parasite sur le bus
+    portENTER_CRITICAL(&muxTactile);
+    if (p) {
+      tX = constrain(x[0], 0, ECRAN - 1); tY = constrain(y[0], 0, ECRAN - 1);
+      if (!tPresse) { tPresse = true; tVu = false; }
+      trous = 0;
+    } else if (tPresse && ++trous > 2) {   // la puce « perd » parfois le doigt une ou deux lectures : on attend 3 lectures vides
+      tPresse = false;
+      if (!tVu) { tManque = true; tManqueX = tX; tManqueY = tY; }
+    }
+    portEXIT_CRITICAL(&muxTactile);
+    vTaskDelay(pdMS_TO_TICKS(8));
+  }
+}
 // cherche, parmi les 8 sens possibles, celui qui met les 3 touchers le plus près des 3 points
 static void finirCalibrage() {
   int meilleur = R.sensToucher; long erreurMin = -1;
@@ -947,7 +970,10 @@ void setup() {
 
   tactile.setPins(TP_RESET, TP_INT);
   tactileOk = tactile.begin(Wire, 0x5A, I2C_SDA, I2C_SCL);
-  if (tactileOk) { tactile.setMaxCoordinates(ECRAN, ECRAN); tactile.setMirrorXY(true, true); }
+  if (tactileOk) {
+    tactile.setMaxCoordinates(ECRAN, ECRAN); tactile.setMirrorXY(true, true);
+    xTaskCreatePinnedToCore(tacheTactile, "tactile", 4096, nullptr, 3, nullptr, 1);
+  }
   imuOk = imu.begin(Wire, QMI8658_L_SLAVE_ADDRESS, I2C_SDA, I2C_SCL);
   if (imuOk) {
     imu.configAccelerometer(SensorQMI8658::ACC_RANGE_4G, SensorQMI8658::ACC_ODR_125Hz, SensorQMI8658::LPF_MODE_0);
@@ -1165,30 +1191,22 @@ void loop() {
   }
 
   // --- toucher
+  // le toucher est lu à part, toutes les 8 ms (tacheTactile) : ici on prend juste le dernier état
   int16_t tx[2] = {0, 0}, ty[2] = {0, 0};
   bool presse = false;
-  static int16_t doigtX = 0, doigtY = 0;
-  static uint8_t trous = 0;
-  if (tactileOk) presse = tactile.getPoint(tx, ty, 1) > 0;
-  // valeur absurde (parasite sur le bus) : ignorée
-  if (presse && (tx[0] < -20 || ty[0] < -20 || tx[0] > ECRAN + 20 || ty[0] > ECRAN + 20)) presse = false;
   static int16_t brutX = 0, brutY = 0;
-  if (presse) {
-    tx[0] = constrain(tx[0], 0, ECRAN - 1); ty[0] = constrain(ty[0], 0, ECRAN - 1);
-    brutX = tx[0]; brutY = ty[0];
-    transformerToucher(tx[0], ty[0], R.sensToucher);   // sens du toucher (miroir, rotation), réglable ou calibré
-    doigtX = tx[0]; doigtY = ty[0]; trous = 0;
-  } else if (appuiEnCours && ++trous <= 2) {
-    // la puce tactile « perd » parfois le doigt une ou deux lectures : on le garde, sinon un glissé devient deux touchers
-    presse = true; tx[0] = doigtX; ty[0] = doigtY;
-  }
+  portENTER_CRITICAL(&muxTactile);
+  if (tPresse) { presse = true; brutX = tX; brutY = tY; tVu = true; }
+  else if (tManque) { presse = true; brutX = tManqueX; brutY = tManqueY; tManque = false; }   // toucher très court, arrivé entre deux images : on le rejoue
+  portEXIT_CRITICAL(&muxTactile);
+  if (presse) { tx[0] = brutX; ty[0] = brutY; transformerToucher(tx[0], ty[0], R.sensToucher); }
   if (ecoleActif) presse = false;   // mode école : le toucher ne fait rien
   // réglage du toucher : on garde la position brute de chaque point touché
   static bool calAppui = false;
   int calE = ui::calibrageEtape();
   if (calE >= 0 && calE < 3) {
     if (presse && !appuiEnCours && !ecranEteint && !ui::enVeille()) { calX[calE] = brutX; calY[calE] = brutY; calAppui = true; }
-    if (!presse && calAppui && trous > 2) { calAppui = false; ui::calibrageSuivant(); if (ui::calibrageEtape() == 3) finirCalibrage(); }
+    if (!presse && calAppui) { calAppui = false; ui::calibrageSuivant(); if (ui::calibrageEtape() == 3) finirCalibrage(); }
   } else calAppui = false;
   if (presse && !appuiEnCours) {
     appuiEnCours = true;

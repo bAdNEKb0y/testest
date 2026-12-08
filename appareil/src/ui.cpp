@@ -473,7 +473,7 @@ static const App APPS[] = {
   {"jeuxvideo", "Jeux vidéo", 0x6A5F, "Montre mes jeux vidéo"}, {"tele", "Télé", 0x4A69, "Qu'est-ce qu'il y a à la télé ce soir ?"}, {"colis", "Colis", 0xB3A6, "Où en sont mes colis ?"},
   {"journal", "Journal", 0xE30F, "Je veux écrire dans mon journal"}, {"ephemeride", "Ce jour-là", 0xCC27, "Il s'est passé quoi un jour comme aujourd'hui ?"}, {"corvees", "Corvées", 0x2C8B, "Qui fait quoi cette semaine ?"},
   {"cadeaux", "Cadeaux", 0xF8B2, "Montre mes idées de cadeaux"}, {"essence", "Essence", 0x8410, "Où est l'essence la moins chère ?"},
-  {"wifi_invite", "Wi-Fi", 0x435C, ""}, {"aide", "Aide", 0x5AEB, ""}, {"calibrage", "Toucher", 0x2C5F, ""}, {"appareil", "Réglages", 0x52AA, ""},
+  {"wifi_invite", "Wi-Fi", 0x435C, ""}, {"aide", "Aide", 0x5AEB, ""}, {"appareil", "Réglages", 0x52AA, ""},
 };
 static const int NB_APPS = sizeof(APPS) / sizeof(APPS[0]);
 static bool grille = false;
