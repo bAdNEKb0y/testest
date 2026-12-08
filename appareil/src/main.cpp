@@ -61,6 +61,7 @@ static XPowersPMU pmu;
 static bool tactileOk = false, imuOk = false, pmuOk = false;
 
 static uint32_t derniereActivite = 0;
+static uint32_t nbDemarrages = 0, nbPlantages = 0; static int dernierPlantage = 0;   // carnet des démarrages (setup)
 static int luminositeActuelle = -1;
 static bool ecranEteint = false, veilleForcee = false;
 // mode école : écran éteint, aucun son, le toucher ne fait rien ; appui long 3 s sur BOOT pour sortir
@@ -488,7 +489,8 @@ static void carteAppareil() {
   if (batterie >= 0) p.push_back(bloc(B_LIGNE, "", "Batterie", String(batterie) + " %" + (enCharge ? " (charge)" : "")));
   p.push_back(bloc(B_LIGNE, "", "Bluetooth", R.nom + (ble::connecte() ? " (connecté)" : "")));
   p.push_back(bloc(B_LIGNE, "", "Cerveau", R.serveur.length() && R.code.length() ? "branché" : "pas réglé"));
-  p.push_back(bloc(B_LIGNE, "", "Version", NEXXUS_VERSION));
+  p.push_back(bloc(B_LIGNE, "", "Version", NEXXUS_VERSION " · " __DATE__ " " __TIME__));
+  p.push_back(bloc(B_LIGNE, "", "Démarrages", String(nbDemarrages) + (nbPlantages ? " · " + String(nbPlantages) + " imprévus (code " + String(dernierPlantage) + ")" : String(" · aucun imprévu"))));   // date de fabrication : on voit tout de suite si la mise à jour est passée
   c->pages.push_back(p);
   String url = adressePage();
   if (url.length()) {
@@ -701,11 +703,11 @@ static void carteTuto() {
 }
 // après une mise à jour : ce qui a changé (une seule fois)
 static const char *NOUVEAUTES[] = {
-  "Télécommande Spotify + pochettes",
-  "Accordeur et métronome",
-  "Pile ou face et roue de la chance",
-  "« Des pâtes al dente » : minuteur",
-  "Rappels d'anniversaire",
+  "Tuto des gestes à l'écran",
+  "Wi-Fi d'installation sans mot de passe",
+  "Toucher plus fiable",
+  "Fini la veille toute seule",
+  "QR codes réparés",
 };
 static void carteNouveautes() {
   Carte *c = new Carte();
@@ -795,7 +797,8 @@ String etatAppareil() {
   d["ip"] = reseau::ip();
   d["batterie"] = batterie >= 0 ? String(batterie) + " %" + (enCharge ? " ⚡" : "") : String("—");
   d["cerveau"] = R.serveur.length() && R.code.length() ? cerveau::dernierEtat() : String("pas réglé");
-  d["version"] = NEXXUS_VERSION;
+  d["version"] = NEXXUS_VERSION " (" __DATE__ " " __TIME__ ")";
+  d["demarrages"] = nbDemarrages; d["imprevus"] = nbPlantages; d["dernier_imprevu"] = dernierPlantage;
   d["bluetooth"] = R.nom + (ble::connecte() ? " (connecté)" : "");
   d["config"] = reseau::enConfiguration();
   if (reseau::erreurWifi().length()) d["wifi_erreur"] = reseau::erreurWifi();
@@ -949,6 +952,14 @@ void setup() {
     default: break;
   }
   if (raisonRedemarrage.length()) Serial.printf("[démarrage] raison %d : %s\n", (int)esp_reset_reason(), raisonRedemarrage.c_str());
+  {   // carnet des démarrages : combien, et pourquoi le dernier (visible dans « mes infos » et sur la page)
+    Preferences pr; pr.begin("diag", false);
+    nbDemarrages = pr.getUInt("n", 0) + 1; pr.putUInt("n", nbDemarrages);
+    if (raisonRedemarrage.length()) { nbPlantages = pr.getUInt("p", 0) + 1; pr.putUInt("p", nbPlantages); pr.putInt("r", (int)esp_reset_reason()); }
+    else nbPlantages = pr.getUInt("p", 0);
+    dernierPlantage = pr.getInt("r", 0);
+    pr.end();
+  }
   chargerReglages();
   Wire.begin(I2C_SDA, I2C_SCL, 400000);
   verrouMin = xSemaphoreCreateMutex();
@@ -977,6 +988,7 @@ void setup() {
   xSemaphoreGive(envoiFini);
   xTaskCreatePinnedToCore(tacheEnvoi, "ecran", 4096, nullptr, 6, nullptr, 0);
   ui::initialiser(canevas);
+  if (raisonRedemarrage.length()) ui::sousTitre(raisonRedemarrage, 9000);   // tout de suite, même si ça replante avant le « bonjour »
 
   tactile.setPins(TP_RESET, TP_INT);
   tactileOk = tactile.begin(Wire, 0x5A, I2C_SDA, I2C_SCL);
