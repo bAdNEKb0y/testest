@@ -495,7 +495,8 @@ const char *simPhraseApp(int i) { return APPS[i].phrase; }
 void simPosApp(int i, float defil, float &x, float &y) { float s; grilleDefil = defil; posApp(i, x, y, s); }
 #endif
 static float grilleMax() { int rangs = (NB_APPS + 6) / 7 * 2; return std::max(0, (rangs - 1) * 86 - 226); }
-static void ouvrirGrille() { if (!grille && ui::surSon) ui::surSon("grille"); grille = true; grilleDefil = 0; grilleVit = 0; grilleAction = millis(); }
+static uint32_t grilleOuverteA = 0;
+static void ouvrirGrille() { if (!grille && ui::surSon) ui::surSon("grille"); grille = true; grilleDefil = 0; grilleVit = 0; grilleAction = grilleOuverteA = millis(); }
 static String photoTxt;
 static uint32_t photoAttenteDepuis = 0, photoDepuis = 0;
 static bool photoPlan = false, photoEpingle = false;
@@ -1165,7 +1166,8 @@ void ui::toucher(int x, int y, bool presse, uint32_t t) {
     if (appui) {
       appui = false;
       int dx = xp - xDeb, dy = yp - yDeb;
-      if (deplace && dx > 70 && abs(dx) > abs(dy)) { grille = false; grilleVit = 0; return; }
+      // retour au visage : un vrai glissé vers la droite (pas un défilement en biais), et pas juste après l'ouverture
+      if (deplace && dx > 100 && abs(dx) > 2 * abs(dy) && millis() - grilleOuverteA > 700) { grille = false; grilleVit = 0; return; }
       if (deplace) return;
       grilleVit = 0;
       for (int i = 0; i < NB_APPS; i++) {

@@ -521,7 +521,7 @@ static portMUX_TYPE muxTactile = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool tPresse = false, tVu = false, tManque = false;
 static volatile int16_t tX = 0, tY = 0, tManqueX = 0, tManqueY = 0;
 static void tacheTactile(void *) {
-  uint8_t trous = 0;
+  uint32_t dernierContact = 0;
   while (true) {
     int16_t x[2] = {0, 0}, y[2] = {0, 0};
     bool p = tactile.getPoint(x, y, 1) > 0;
@@ -530,8 +530,8 @@ static void tacheTactile(void *) {
     if (p) {
       tX = constrain(x[0], 0, ECRAN - 1); tY = constrain(y[0], 0, ECRAN - 1);
       if (!tPresse) { tPresse = true; tVu = false; }
-      trous = 0;
-    } else if (tPresse && ++trous > 2) {   // la puce « perd » parfois le doigt une ou deux lectures : on attend 3 lectures vides
+      dernierContact = millis();
+    } else if (tPresse && millis() - dernierContact > 90) {   // la puce « perd » parfois le doigt quelques lectures pendant un glissé : il faut 90 ms sans contact pour lâcher
       tPresse = false;
       if (!tVu) { tManque = true; tManqueX = tX; tManqueY = tY; }
     }
