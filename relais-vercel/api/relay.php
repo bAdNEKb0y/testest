@@ -419,8 +419,9 @@ if ($a === 'diag') {
             [$c2, $msg2, $ms2, $mod2] = $essai(true);
             $ajout('Cerveau (passerelle Vercel)', $c2 === 200,
                 $c2 === 200 ? "Claude pas compris dans ton offre gratuite (erreur $c) → modèle gratuit $mod2, répond en $ms2 ms" : "erreur $c2 $msg2",
-                $c2 === 401 ? 'Jeton refusé : dans Vercel → ton projet → Settings → Security, vérifie que « OIDC Federation » est activé, puis redéploie.'
-                    : 'Ouvre l’onglet « AI Gateway » de ton compte Vercel une fois (il peut demander de vérifier ton compte), puis redéploie.');
+                str_contains($msg2, 'credit card') ? 'Vercel demande d’ajouter une carte bancaire dans l’onglet AI Gateway pour débloquer les crédits gratuits (vérification, rien n’est prélevé tant que tu n’achètes pas de crédits).'
+                : ($c2 === 401 ? 'Jeton refusé : dans Vercel → ton projet → Settings → Security, vérifie que « OIDC Federation » est activé, puis redéploie.'
+                    : 'Ouvre l’onglet « AI Gateway » de ton compte Vercel une fois (il peut demander de vérifier ton compte), puis redéploie.'));
         }
     } else $ajout('Cerveau (Claude)', false, 'aucune clé, et pas sur Vercel',
         'Le plus simple : mets le relais sur Vercel, il n’y a alors aucune clé à remplir. Sinon colle une clé d’API (sk-ant-api03-…) dans $ANTHROPIC_KEY.');
