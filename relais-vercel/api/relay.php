@@ -260,8 +260,29 @@ if ($codeRecu !== '') {
 }
 // connexion à Spotify : la page de connexion et le retour se font dans le navigateur du téléphone (pas de page Nexxus derrière)
 if ((($_GET['a'] ?? '') === 'spotify_connexion' || (isset($_GET['code'], $_GET['state']) && ($_GET['a'] ?? '') === '')) && !$APPAREIL) { spotify_navigateur(); exit; }
+// bilan public, sans aucun secret : l'installation Vercel est-elle prête ? (les essais réels sont limités à un toutes les 10 minutes)
+if (($_GET['a'] ?? '') === 'sante' && !$APPAREIL) {
+    $r = ['php' => PHP_VERSION, 'passerelle' => passerelle_jeton() !== '', 'stockage' => (bool)kv_conf(), 'code_appareil' => strlen($CODE_APPAREIL) >= 12,
+          'cle_anthropic' => cle_ok($ANTHROPIC_KEY), 'cle_azure' => cle_ok($AZURE_KEY)];
+    if ($r['passerelle']) {
+        $essais = json_decode((string)cache_get('sante_essais', 600), true);
+        if (!$essais) {
+            $test = function ($secours) {
+                [$url, $h, $corps] = cerveau_requete(['max_tokens' => 20, 'messages' => [['role' => 'user', 'content' => 'Réponds juste : ok']]], $secours);
+                [$c, $b] = http($url, $h, json_encode($corps), 25);
+                return ['modele' => $corps['model'], 'code' => $c, 'erreur' => $c === 200 ? '' : mb_substr((string)(json_decode((string)$b, true)['error']['message'] ?? ''), 0, 160)];
+            };
+            [$cv, $wav] = passerelle_parler('Bonjour');
+            $essais = ['cerveau' => cle_ok($ANTHROPIC_KEY) ? 'clé personnelle' : $test(false), 'cerveau_gratuit' => $test(true),
+                       'voix' => ['code' => $cv, 'wav_lisible' => $wav !== null && wav_vers_pcm16k($wav) !== null], 'quand' => date('H:i')];
+            cache_set('sante_essais', json_encode($essais, JSON_UNESCAPED_UNICODE));
+        }
+        $r['essais'] = $essais;
+    }
+    header('Content-Type: application/json; charset=utf-8'); echo json_encode($r, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT); exit;
+}
 // sinon, n'accepte que les appels venant de ta propre page
-$hote = $_SERVER['HTTP_HOST'] ?? '';
+$hote =$_SERVER['HTTP_HOST'] ?? '';
 $ref = $_SERVER['HTTP_REFERER'] ?? ($_SERVER['HTTP_ORIGIN'] ?? '');
 if (!$APPAREIL && ($ref === '' || parse_url($ref, PHP_URL_HOST) !== parse_url('//' . $hote, PHP_URL_HOST))) { http_response_code(403); exit; }
 
