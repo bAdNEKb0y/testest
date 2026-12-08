@@ -1653,7 +1653,7 @@ static void dessinerGestes(int top, uint32_t m) {
     bool fait = i < tgEtape || (i == tgEtape && tgReussi);
     g->fillCircle(px0 + i * 18, top + 30, i == tgEtape ? 5 : 3, fait ? VERT : i == tgEtape ? accent : 0x4228);
   }
-  if (tgReussi && m - tgReussi > 1700 && tgEtape < NB_GESTES) { tgEtape++; tgReussi = 0; tgRate = 0; tgEtapeDebut = m; }
+  if (tgReussi && (int32_t)(m - tgReussi) > 1700 && tgEtape < NB_GESTES) { tgEtape++; tgReussi = 0; tgRate = 0; tgEtapeDebut = m; }
   if (tgEtape >= NB_GESTES) {   // fin : bravo, et où trouver les réglages
     texteCentre(F_SOUS, "Bravo !", CENTRE, top + 62, accent);
     texteCentre(F_TITRE, "Tu connais mes gestes", CENTRE, top + 94, BLANC);
@@ -1950,6 +1950,9 @@ static void dessinerGrille(uint32_t m) {
 }
 void ui::dessiner(uint32_t m) {
   VERROU;
+  // l'heure est relue ici : un toucher traité juste avant (même tour de boucle) a pu dater ses événements après « m »,
+  // et m - événement devenait un nombre énorme (grille qui se ferme toute seule, animations sautées)
+  { uint32_t maintenant = millis(); if ((int32_t)(maintenant - m) > 0) m = maintenant; }
   pomoAvance(m);
   float dt = derniereImage ? std::min<uint32_t>(m - derniereImage, 100) / 1000.f : 0.03f;
   derniereImage = m;
@@ -2018,7 +2021,7 @@ void ui::dessiner(uint32_t m) {
       grilleDefil = clampf(grilleDefil + grilleVit, 0, grilleMax());
       grilleVit *= 0.9f; if (fabsf(grilleVit) < 0.3f) grilleVit = 0;
     }
-    if (m - grilleAction > 25000) grille = false;   // retour au visage tout seul
+    if ((int32_t)(m - grilleAction) > 25000) grille = false;   // retour au visage tout seul
     dessinerGrille(m);
     bougeEncore = true;
     return;

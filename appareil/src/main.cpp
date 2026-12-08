@@ -1410,7 +1410,9 @@ void loop() {
   if (nuit != nuitAvant) { nuitAvant = nuit; ui::humeur(nuit ? H_DORT : H_NEUTRE); luminositeActuelle = -1; }
   bool actif = cerveau::occupe() || sonnerie || ui::activiteActuelle() != A_REPOS || reseau::enConfiguration();
   if (actif) derniereActivite = m;
-  uint32_t inactif = m - derniereActivite;
+  // derniereActivite peut avoir été mise à jour (millis()) APRÈS le début de ce tour : sans ce garde-fou, m - derniereActivite
+  // devenait un nombre énorme et le boîtier se mettait en veille, voire éteignait l'écran, juste après un toucher
+  uint32_t inactif = (int32_t)(m - derniereActivite) > 0 ? m - derniereActivite : 0;
   int lum = R.luminosite;
   String typeOuvert = ui::typeCarte();
   bool lampe = typeOuvert == "lampe";
