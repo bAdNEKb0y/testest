@@ -1423,9 +1423,13 @@ static void icone(int code, int cx, int cy, int t) {
 static void qr(const String &s, int x, int y, int taille) {
   static uint8_t tampon[600];
   QRCode q;
+  // la bibliothèque ne refuse pas un texte trop long pour la version demandée : elle produit alors un code illisible.
+  // On choisit donc nous-mêmes la plus petite version assez grande (capacité en octets, correction M).
+  static const int CAPACITE_M[] = {0, 14, 26, 42, 62, 84, 106, 122, 152};
   int version = 0;
   for (int v = 2; v <= 8; v++) {
     if (qrcode_getBufferSize(v) > sizeof(tampon)) break;
+    if ((int)s.length() > CAPACITE_M[v]) continue;
     if (qrcode_initText(&q, tampon, v, 1 /* ECC M */, s.c_str()) == 0) { version = v; break; }
   }
   if (!version) return;

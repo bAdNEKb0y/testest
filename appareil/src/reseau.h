@@ -10,6 +10,7 @@ namespace reseau {
   String nomReseau();       // réseau Wi-Fi actuel
   String nomAP();
   String mdpAP();
+  String erreurWifi();      // dernier essai raté : mot de passe refusé, réseau introuvable… (vide si ça va)
   void reconnecter();       // après ajout d'un réseau
   extern void (*surReglagesChanges)();
   extern void (*surCodeDemande)();   // quelqu'un ouvre la page sans le code : on l'affiche sur l'écran

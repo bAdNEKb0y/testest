@@ -35,6 +35,8 @@ String reseau::ip() { return connecte() ? WiFi.localIP().toString() : (apActif ?
 String reseau::nomReseau() { return connecte() ? WiFi.SSID() : String(""); }
 String reseau::nomAP() { return apNom; }
 String reseau::mdpAP() { return apMdp; }
+static String derniereErreur;
+String reseau::erreurWifi() { return derniereErreur; }
 void reseau::reconnecter() { relancer = true; }
 
 // ------------------------------------------------------------------ sécurité de la page
@@ -70,6 +72,7 @@ static String reglagesJson() {
   d["forme"] = R.forme; d["luminosite"] = R.luminosite; d["volume"] = R.volume; d["micro"] = R.micro; d["sens_toucher"] = R.sensToucher; d["veille"] = R.veille;
   d["nuit"] = R.nuit; d["nuit_debut"] = R.nuitDebut; d["nuit_fin"] = R.nuitFin; d["sous_titres"] = R.sousTitres; d["sons_ui"] = R.sonsUi;
   d["ndd"] = R.ndd; d["ndd_debut"] = R.nddDebut; d["ndd_fin"] = R.nddFin; d["objectif_pas"] = R.objectifPas; d["cadran"] = R.cadran;
+  d["wifi_erreur"] = derniereErreur;
   d["wifi_invite_nom"] = R.wifiInviteNom; d["wifi_invite_regle"] = R.wifiInviteMdp.length() > 0;
   d["ecole"] = R.ecole; d["ecole_debut"] = R.ecoleDebut; d["ecole_fin"] = R.ecoleFin; d["ecole_mercredi"] = R.ecoleMercrediMatin;
   JsonArray rs = d["reseaux"].to<JsonArray>();
@@ -228,10 +231,11 @@ static void ouvrirAP() {
     Preferences pr;
     pr.begin("komiap", false);
     apMdp = pr.getString("mdp", "");
-    if (apMdp.length() != 8) {
-      const char *alpha = "abcdefghjkmnpqrstuvwxyz23456789";
+    bool chiffres = apMdp.length() == 8;
+    for (unsigned i = 0; i < apMdp.length(); i++) if (!isdigit((unsigned char)apMdp[i])) chiffres = false;
+    if (!chiffres) {   // 8 chiffres : rien à confondre, et le clavier du téléphone ne met pas de majuscule toute seule
       apMdp = "";
-      for (int i = 0; i < 8; i++) apMdp += alpha[esp_random() % strlen(alpha)];
+      for (int i = 0; i < 8; i++) apMdp += char('0' + esp_random() % 10);
       pr.putString("mdp", apMdp);
     }
     pr.end();
@@ -280,13 +284,24 @@ static void tacheReseau(void *) {
       // chaque essai fait changer le Wi-Fi de canal, et le téléphone décroche. On essaie seulement quand on vient d'ajouter un réseau.
       bool telephone = apActif && WiFi.softAPgetStationNum() > 0;
       if (!R.reseaux.empty() && millis() - essai > (apActif ? 30000 : 8000) && (!telephone || essaiForce)) {
+        bool apresAjout = essaiForce;
         essai = millis(); essaiForce = false;
         multi.run(apActif ? 8000 : 10000);
+        // on dit pourquoi ça n'a pas marché (surtout juste après avoir ajouté un réseau)
+        wl_status_t st = WiFi.status();
+        String nom = R.reseaux.size() == 1 ? "« " + R.reseaux[0].ssid + " »" : String("ma box");
+        String e = st == WL_CONNECTED ? "" :
+                   st == WL_CONNECT_FAILED ? "Le mot de passe de " + nom + " est refusé. Vérifie les majuscules et les espaces." :
+                   st == WL_NO_SSID_AVAIL ? "Je ne trouve pas " + nom + ". Il doit être en 2,4 GHz (pas 5 GHz) et pas trop loin." :
+                   "Je n'arrive pas à me connecter à " + nom + ".";
+        if (e.length() && (apresAjout || e != derniereErreur)) ui::sousTitre(e, 8000);
+        derniereErreur = e;
       }
       // plus de réseau connu depuis 40 s : on ouvre le Wi-Fi de réglage
       if (!apActif && millis() - perduDepuis > 40000) ouvrirAP();
     } else {
       perduDepuis = millis();
+      derniereErreur = "";
       if (!connecteDepuis) {
         connecteDepuis = millis();
         Serial.printf("[wifi] connecté à %s, %s\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str());
