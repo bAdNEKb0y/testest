@@ -481,6 +481,12 @@ static void posApp(int i, float &x, float &y, float &s) {   // position et taill
   float k = 0.78f + 0.22f * s;
   x = CENTRE + dx * k; y = CENTRE + dy * k;
 }
+#ifdef SIM_VERIF   // simulateur seulement : où est chaque appli dans la grille
+int simNbApps() { return NB_APPS; }
+const char *simIdApp(int i) { return APPS[i].id; }
+const char *simPhraseApp(int i) { return APPS[i].phrase; }
+void simPosApp(int i, float defil, float &x, float &y) { float s; grilleDefil = defil; posApp(i, x, y, s); }
+#endif
 static float grilleMax() { int rangs = (NB_APPS + 6) / 7 * 2; return std::max(0, (rangs - 1) * 86 - 226); }
 static void ouvrirGrille() { if (!grille && ui::surSon) ui::surSon("grille"); grille = true; grilleDefil = 0; grilleVit = 0; grilleAction = millis(); }
 static String photoTxt;
@@ -970,7 +976,7 @@ static void tape(int x, int y) {
   }
   if (carte->type == "metronome") {
     int top = HAUT_CARTE;
-    if (y > top + 218) { ui::metroMarche = !ui::metroMarche; ui::metroNum = 0; ui::metroBattue = 0; return; }
+    if (y > top + 226) { ui::metroMarche = !ui::metroMarche; ui::metroNum = 0; ui::metroBattue = 0; return; }
     if (abs(x - CENTRE) < 60 && abs(y - (top + 124)) < 60) {   // tape le rythme au centre : le tempo suit tes doigts
       static uint32_t taps[5]; static int nTaps = 0;
       uint32_t mm = millis();
@@ -2182,7 +2188,7 @@ void ui::dessiner(uint32_t m) {
       texteCentre(F_TEMP, String(metroBpm), CENTRE, top + 146, BLANC);
       const char *nom = metroBpm < 60 ? "Lento" : metroBpm < 76 ? "Adagio" : metroBpm < 108 ? "Andante" : metroBpm < 120 ? "Moderato" : metroBpm < 168 ? "Allegro" : "Presto";
       texteCentre(F_PETIT, String("BPM · ") + nom, CENTRE, top + 204, GRIS_CLAIR);
-      if (!metroMarche) texteCentre(F_PETIT, "ou tape le rythme au centre", CENTRE, top + 218, GRIS);
+      if (!metroMarche) texteCentre(F_PETIT, "ou tape le rythme au centre", CENTRE, top + 223, GRIS);
       texteCentre(F_SOUS, "Métronome", CENTRE, top + 38, accent);
       for (int i = 0; i < 2; i++) {   // − et +
         int bx = i ? CENTRE + 108 : CENTRE - 108, by = top + 124;
@@ -2191,8 +2197,8 @@ void ui::dessiner(uint32_t m) {
         if (i) g->fillRect(bx - 2, by - 10, 4, 20, BLANC);
       }
       for (int i = 0; i < 4; i++) g->fillCircle(CENTRE - 24 + i * 16, top + 164, 4, metroMarche && metroNum % 4 == i ? (i ? accent : 0xFD20) : 0x2945);
-      g->fillRoundRect(CENTRE - 80, top + 222, 160, 46, 23, metroMarche ? 0x52AA : accent);
-      texteCentre(F_FORT, metroMarche ? "Stop" : "Démarrer", CENTRE, top + 254, metroMarche ? BLANC : NOIR);
+      g->fillRoundRect(CENTRE - 80, top + 234, 160, 44, 22, metroMarche ? 0x52AA : accent);
+      texteCentre(F_FORT, metroMarche ? "Stop" : "Démarrer", CENTRE, top + 265, metroMarche ? BLANC : NOIR);
     } else if (carte->type == "pomodoro") {
       uint32_t duree = (pomoEnPause ? pomoPause : pomoTravail) * 60000UL;
       uint32_t ecoule = !ui::pomoMarche ? 0 : pomoReste ? duree - pomoReste : std::min<uint32_t>(m - pomoDebut, duree);

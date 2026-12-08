@@ -252,7 +252,6 @@ static void fermerAP() {
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_STA);
   WiFi.setTxPower(WIFI_POWER_19_5dBm);
-  WiFi.setSleep(true);
   apActif = false;
   if (reseau::surReglagesChanges) reseau::surReglagesChanges();
 }
@@ -266,7 +265,7 @@ static void tacheReseau(void *) {
   WiFi.persistent(false);
   WiFi.setHostname("komi");
   WiFi.mode(WIFI_STA);
-  WiFi.setSleep(true);
+  WiFi.setSleep(false);   // Wi-Fi toujours réveillé : réponses plus rapides, moins de coupures avec certaines box (consomme un peu plus)
   chargerReseaux();
   routes();
   serveur.begin();
