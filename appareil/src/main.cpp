@@ -1136,12 +1136,21 @@ void loop() {
   }
 
   // --- toucher
-  int16_t tx[2], ty[2];
+  int16_t tx[2] = {0, 0}, ty[2] = {0, 0};
   bool presse = false;
+  static int16_t doigtX = 0, doigtY = 0;
+  static uint8_t trous = 0;
   if (tactileOk) presse = tactile.getPoint(tx, ty, 1) > 0;
-  if (presse) {  // sens du toucher réglable (si l'écran et le toucher ne sont pas dans le même sens)
-    if (R.sensToucher & 1) tx[0] = ECRAN - 1 - tx[0];
+  // valeur absurde (parasite sur le bus) : ignorée
+  if (presse && (tx[0] < -20 || ty[0] < -20 || tx[0] > ECRAN + 20 || ty[0] > ECRAN + 20)) presse = false;
+  if (presse) {
+    tx[0] = constrain(tx[0], 0, ECRAN - 1); ty[0] = constrain(ty[0], 0, ECRAN - 1);
+    if (R.sensToucher & 1) tx[0] = ECRAN - 1 - tx[0];   // sens du toucher réglable (si l'écran et le toucher ne sont pas dans le même sens)
     if (R.sensToucher & 2) ty[0] = ECRAN - 1 - ty[0];
+    doigtX = tx[0]; doigtY = ty[0]; trous = 0;
+  } else if (appuiEnCours && ++trous <= 2) {
+    // la puce tactile « perd » parfois le doigt une ou deux lectures : on le garde, sinon un glissé devient deux touchers
+    presse = true; tx[0] = doigtX; ty[0] = doigtY;
   }
   if (ecoleActif) presse = false;   // mode école : le toucher ne fait rien
   if (presse && !appuiEnCours) {

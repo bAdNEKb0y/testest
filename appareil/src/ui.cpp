@@ -1139,7 +1139,7 @@ void ui::toucher(int x, int y, bool presse, uint32_t t) {
       float dtt = std::max<int>(1, t - tp);
       grilleVit = grilleVit * 0.5f - 0.5f * (y - yp) / dtt * 16;
       xp = x; yp = y; tp = t;
-      if (abs(x - xDeb) + abs(y - yDeb) > 12) deplace = true;
+      if (abs(x - xDeb) + abs(y - yDeb) > 20) deplace = true;
       if (deplace && abs(y - yDeb) > abs(x - xDeb)) grilleDefil = clampf(grilleDepart - (y - yDeb), 0, grilleMax());
       return;
     }
@@ -1187,7 +1187,7 @@ void ui::toucher(int x, int y, bool presse, uint32_t t) {
     vy = vy * 0.6f + 0.4f * (y - yp) / dt;
     xp = x; yp = y; tp = t;
     int dx = x - xDeb, dy = y - yDeb;
-    if (!deplace && dx * dx + dy * dy > 144) {
+    if (!deplace && dx * dx + dy * dy > 400) {   // 20 px : un doigt qui tremble un peu reste un toucher
       deplace = true;
       bool pages = carte && carteVisible && carte->pages.size() > 1;
       axe = (abs(dx) > abs(dy) && pages) ? 2 : 1;
