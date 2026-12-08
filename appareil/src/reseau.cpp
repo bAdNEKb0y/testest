@@ -11,6 +11,7 @@
 #include <Update.h>
 #include <ArduinoJson.h>
 #include <esp_sntp.h>
+#include <Preferences.h>
 
 namespace reseau {
 void (*surReglagesChanges)() = nullptr;
@@ -24,7 +25,7 @@ extern String executerCommande(const String &c);  // main.cpp
 static WebServer serveur(80);
 static DNSServer dns;
 static WiFiMulti multi;
-static volatile bool apActif = false, relancer = false;
+static volatile bool apActif = false, relancer = false, essaiForce = false;
 static String apNom, apMdp;
 static uint32_t connecteDepuis = 0;
 
@@ -223,12 +224,23 @@ static void ouvrirAP() {
   snprintf(nom, sizeof nom, "Komi-%04X", (unsigned)((mac >> 32) & 0xFFFF));
   apNom = nom;
   if (!apMdp.length()) {
-    const char *alpha = "abcdefghjkmnpqrstuvwxyz23456789";
-    for (int i = 0; i < 8; i++) apMdp += alpha[esp_random() % strlen(alpha)];
+    // mot de passe tiré une seule fois puis gardé : il ne change plus à chaque redémarrage
+    Preferences pr;
+    pr.begin("komiap", false);
+    apMdp = pr.getString("mdp", "");
+    if (apMdp.length() != 8) {
+      const char *alpha = "abcdefghjkmnpqrstuvwxyz23456789";
+      apMdp = "";
+      for (int i = 0; i < 8; i++) apMdp += alpha[esp_random() % strlen(alpha)];
+      pr.putString("mdp", apMdp);
+    }
+    pr.end();
   }
   WiFi.mode(WIFI_AP_STA);
   WiFi.softAP(apNom.c_str(), apMdp.c_str());
   delay(100);
+  WiFi.setSleep(false);                  // pas de mise en veille du Wi-Fi pendant l'installation : le téléphone ne décroche plus
+  WiFi.setTxPower(WIFI_POWER_15dBm);     // un peu moins fort : moins de pics de courant (le boîtier est à côté du téléphone)
   dns.start(53, "*", WiFi.softAPIP());
   apActif = true;
   Serial.printf("[wifi] réseau de réglage %s / %s\n", apNom.c_str(), apMdp.c_str());
@@ -239,6 +251,8 @@ static void fermerAP() {
   dns.stop();
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_STA);
+  WiFi.setTxPower(WIFI_POWER_19_5dBm);
+  WiFi.setSleep(true);
   apActif = false;
   if (reseau::surReglagesChanges) reseau::surReglagesChanges();
 }
@@ -260,12 +274,15 @@ static void tacheReseau(void *) {
   uint32_t essai = 0, perduDepuis = millis(), apFermeA = 0;
   if (R.reseaux.empty()) ouvrirAP();
   while (true) {
-    if (relancer) { relancer = false; chargerReseaux(); WiFi.disconnect(false); essai = 0; }
+    if (relancer) { relancer = false; chargerReseaux(); WiFi.disconnect(false); essai = 0; essaiForce = true; }
     if (WiFi.status() != WL_CONNECTED) {
       connecteDepuis = 0;
-      if (!R.reseaux.empty() && millis() - essai > (apActif ? 30000 : 8000)) {
-        essai = millis();
-        multi.run(apActif ? 6000 : 10000);
+      // pendant que le téléphone est branché sur le Wi-Fi de réglage, on ne cherche pas la box toute seule :
+      // chaque essai fait changer le Wi-Fi de canal, et le téléphone décroche. On essaie seulement quand on vient d'ajouter un réseau.
+      bool telephone = apActif && WiFi.softAPgetStationNum() > 0;
+      if (!R.reseaux.empty() && millis() - essai > (apActif ? 30000 : 8000) && (!telephone || essaiForce)) {
+        essai = millis(); essaiForce = false;
+        multi.run(apActif ? 8000 : 10000);
       }
       // plus de réseau connu depuis 40 s : on ouvre le Wi-Fi de réglage
       if (!apActif && millis() - perduDepuis > 40000) ouvrirAP();

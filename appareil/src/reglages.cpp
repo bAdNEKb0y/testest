@@ -121,5 +121,5 @@ void oublierReseau(const String &ssid) {
 
 void reinitialiserTout() {   // retour usine : réglages, alarmes, records, pas, version vue
   std::lock_guard<std::recursive_mutex> _v(verrouReglages);
-  for (const char *ns : {"nexxus", "alarmes", "jeux", "pas", "version"}) { Preferences p; if (p.begin(ns, false)) { p.clear(); p.end(); } }
+  for (const char *ns : {"nexxus", "alarmes", "jeux", "pas", "version", "komiap"}) { Preferences p; if (p.begin(ns, false)) { p.clear(); p.end(); } }
 }

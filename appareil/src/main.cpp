@@ -509,6 +509,7 @@ static void carteHeure() {
   ui::montrerCarte(c);
 }
 
+static bool installationWifi() { return reseau::enConfiguration() && !reseau::connecte(); }
 static void carteConfig() {
   Carte *c = new Carte();
   c->type = "config"; c->locale = true;
@@ -737,6 +738,7 @@ String etatAppareil() {
   d["version"] = NEXXUS_VERSION;
   d["bluetooth"] = R.nom + (ble::connecte() ? " (connecté)" : "");
   d["config"] = reseau::enConfiguration();
+  d["redemarrage"] = (int)esp_reset_reason();
   String s;
   serializeJson(d, s);
   return s;
@@ -876,8 +878,15 @@ static void sauverPas(bool forcer) {
 
 static volatile bool majReseau = false, demandeCode = false;
 
+static String raisonRedemarrage;   // redémarrage imprévu : on le dit une fois à l'écran
 void setup() {
   Serial.begin(115200);
+  switch (esp_reset_reason()) {
+    case ESP_RST_BROWNOUT: raisonRedemarrage = "Je me suis éteint d'un coup : pas assez de courant. Essaie un autre câble ou un autre chargeur."; break;
+    case ESP_RST_PANIC: case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: raisonRedemarrage = "Oups, j'ai dû redémarrer après un bug."; break;
+    default: break;
+  }
+  if (raisonRedemarrage.length()) Serial.printf("[démarrage] raison %d : %s\n", (int)esp_reset_reason(), raisonRedemarrage.c_str());
   chargerReglages();
   Wire.begin(I2C_SDA, I2C_SCL, 400000);
   verrouMin = xSemaphoreCreateMutex();
@@ -1078,12 +1087,13 @@ void loop() {
       else ui::sousTitre(R.astuces < 3 ? "Salut" + nom + " ! Touche-moi pour me parler." : "Salut" + nom + " !", 4500);
       if (R.astuces < 3) { R.astuces++; sauverReglages(); }
     }
+    if (raisonRedemarrage.length()) ui::sousTitre(raisonRedemarrage, 8000);
   }
 
   // --- réseau : installation, connexion
   if (majReseau) {
     majReseau = false;
-    if (reseau::enConfiguration() && !reseau::connecte()) carteConfig();
+    if (installationWifi()) carteConfig();
     else if (reseau::connecte() && ui::carteOuverte() && ui::titreCarte() == "Connecte ton téléphone") {
       carteAppareil();
       ui::humeur(H_CONTENT, 4000);
@@ -1092,6 +1102,12 @@ void loop() {
     ui::horsLigne = !reseau::connecte();
   }
   if (demandeCode) { demandeCode = false; allumerEcran(); montrerCode(); }
+  // tout premier réglage : si la carte du QR code a été fermée, elle revient au bout de 20 s
+  static uint32_t sansConfigDepuis = 0;
+  if (installationWifi() && R.reseaux.empty() && !ui::carteOuverte() && !ui::applisOuvertes()) {
+    if (!sansConfigDepuis) sansConfigDepuis = m;
+    else if (m - sansConfigDepuis > 20000) { sansConfigDepuis = 0; carteConfig(); }
+  } else sansConfigDepuis = 0;
 
   // télécommande Spotify ouverte : on rafraîchit le titre toutes les 8 s (le morceau change tout seul)
   static uint32_t dernierSpotify = 0;
@@ -1173,6 +1189,7 @@ void loop() {
     pmu.getIrqStatus();
     if (pmu.isPekeyShortPressIrq()) {
       if (ecranEteint || ui::enVeille()) allumerEcran();
+      else if (installationWifi()) { allumerEcran(); carteConfig(); ui::sousTitre("Je reste allumé pendant l'installation du Wi-Fi.", 3500); }
       else { cerveau::taire(); ui::fermerCarte(); ui::modeVeille(true); veilleForcee = true; }
     }
     pmu.clearIrqStatus();
@@ -1330,7 +1347,8 @@ void loop() {
   bool lampe = typeOuvert == "lampe";
   if (lampe || (typeOuvert == "metronome" && ui::metroMarche) || typeOuvert == "accordeur" || typeOuvert == "radar" || typeOuvert == "snake" || ui::pomoMarche) derniereActivite = m;
   // veille : grande heure, météo et petits yeux, écran plus sombre
-  bool enVeille = veilleForcee || (R.veille > 0 && inactif > (uint32_t)R.veille * 60000) || (nuit && inactif > 30000);
+  if (installationWifi()) veilleForcee = false;   // jamais de veille pendant l'installation du Wi-Fi
+  bool enVeille = !installationWifi() && (veilleForcee || (R.veille > 0 && inactif > (uint32_t)R.veille * 60000) || (nuit && inactif > 30000));
   if (enVeille != ui::enVeille() && !ui::carteOuverte()) ui::modeVeille(enVeille);
   if (nuit && inactif > 30000) lum = 10;
   else if (nuit) lum = std::min(R.luminosite, 60);
