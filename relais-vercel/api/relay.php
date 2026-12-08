@@ -249,7 +249,8 @@ function sur_vercel() { return (string)getenv('VERCEL') !== '' || isset($_SERVER
 function voix_locale_dispo() { return sur_vercel() && strlen((string)$GLOBALS['CODE_APPAREIL']) >= 12 && getenv('VOIX_LOCALE') !== '0'; }
 // [code, corps] ; le jeton prouve à api/voix.py que l'appel vient du relais
 function voix_locale($mode, $corps, $type, $delai = 55) {
-    $hote = (string)(getenv('VERCEL_PROJECT_PRODUCTION_URL') ?: ($_SERVER['HTTP_HOST'] ?? ''));
+    // l'adresse par laquelle on vient d'être appelé : elle est forcément publique (les adresses de déploiement sont protégées)
+    $hote = (string)(($_SERVER['HTTP_HOST'] ?? '') ?: getenv('VERCEL_PROJECT_PRODUCTION_URL'));
     $hote = preg_replace('/[^a-z0-9.\-]/i', '', $hote);
     $base = getenv('VOIX_LOCALE_URL') ?: "https://$hote";   // VOIX_LOCALE_URL : pour les essais hors de Vercel
     if ($hote === '' && !getenv('VOIX_LOCALE_URL')) return [0, ''];
