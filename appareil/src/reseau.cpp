@@ -240,8 +240,12 @@ static void ouvrirAP() {
     }
     pr.end();
   }
+  // le boîtier arrête de chercher sa box tout seul en arrière-plan : sinon il change de canal sans arrêt
+  // et le téléphone affiche « connexion impossible » (on relance nous-mêmes les essais, rarement)
+  WiFi.setAutoReconnect(false);
+  WiFi.disconnect(false);
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP(apNom.c_str(), apMdp.c_str());
+  WiFi.softAP(apNom.c_str(), apMdp.c_str(), 6);   // canal 6, fixe
   delay(100);
   WiFi.setSleep(false);                  // pas de mise en veille du Wi-Fi pendant l'installation : le téléphone ne décroche plus
   WiFi.setTxPower(WIFI_POWER_15dBm);     // un peu moins fort : moins de pics de courant (le boîtier est à côté du téléphone)
@@ -256,6 +260,7 @@ static void fermerAP() {
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_STA);
   WiFi.setTxPower(WIFI_POWER_19_5dBm);
+  WiFi.setAutoReconnect(true);
   apActif = false;
   if (reseau::surReglagesChanges) reseau::surReglagesChanges();
 }
@@ -282,8 +287,12 @@ static void tacheReseau(void *) {
       connecteDepuis = 0;
       // pendant que le téléphone est branché sur le Wi-Fi de réglage, on ne cherche pas la box toute seule :
       // chaque essai fait changer le Wi-Fi de canal, et le téléphone décroche. On essaie seulement quand on vient d'ajouter un réseau.
-      bool telephone = apActif && WiFi.softAPgetStationNum() > 0;
-      if (!R.reseaux.empty() && millis() - essai > (apActif ? 30000 : 8000) && (!telephone || essaiForce)) {
+      // Wi-Fi de réglage ouvert : on ne cherche la box que juste après l'ajout d'un réseau, ou toutes les 3 minutes
+      // si aucun téléphone n'est venu depuis 3 minutes (chaque recherche fait décrocher le téléphone)
+      static uint32_t dernierTelephone = 0;
+      if (apActif && WiFi.softAPgetStationNum() > 0) dernierTelephone = millis();
+      bool telephone = apActif && dernierTelephone && millis() - dernierTelephone < 180000;
+      if (!R.reseaux.empty() && (essaiForce || (millis() - essai > (apActif ? 180000u : 8000u) && !telephone))) {
         bool apresAjout = essaiForce;
         essai = millis(); essaiForce = false;
         multi.run(apActif ? 8000 : 10000);

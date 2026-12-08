@@ -572,6 +572,7 @@ static void carteConfig() {
   p.push_back(bloc(B_TITRE, "Connecte ton téléphone"));
   p.push_back(bloc(B_TEXTE, "Scanne le code avec l'appareil photo, ou choisis " + reseau::nomAP() + " dans le Wi-Fi du téléphone et tape le mot de passe (sans l'espace)."));
   p.push_back(bloc(B_TEXTE, "La page de réglages s'ouvre toute seule. Sinon, va sur 192.168.4.1 et ajoute ton Wi-Fi."));
+  p.push_back(bloc(B_TEXTE, "« Connexion impossible » ? Dans le Wi-Fi du téléphone, oublie " + reseau::nomAP() + " (il garde un ancien mot de passe), puis reconnecte-toi."));
   c->pages.push_back(p);
   ui::montrerCarte(c);
 }
