@@ -117,6 +117,131 @@ date_default_timezone_set('Europe/Paris');
 define('NAV', getenv('COMPAGNON_NAV') ?: 'https://prim.iledefrance-mobilites.fr/marketplace/v2/navitia/');
 define('API_CLAUDE', getenv('COMPAGNON_API') ?: 'https://api.anthropic.com/v1/messages');
 const UA  = 'KomiCompagnon/1.0';
+
+// ---------------------------------------------------------------- passerelle d'IA de Vercel (AI Gateway)
+// Sur Vercel, plus besoin de clé Anthropic ni Azure : le projet s'identifie tout seul (jeton OIDC que Vercel ajoute à chaque appel).
+// Ta propre clé, si tu en mets une, reste prioritaire.
+define('PASSERELLE', getenv('PASSERELLE_URL') ?: 'https://ai-gateway.vercel.sh');
+$MODELE_SECOURS    = getenv('MODELE_SECOURS') ?: 'nvidia/nemotron-3.5-lightning-free';   // gratuit, si Claude n'est pas compris dans ton offre
+$VOIX_PASSERELLE   = getenv('VOIX_PASSERELLE') ?: 'fish-audio/s3-pro-free';               // voix gratuite
+$ECOUTE_PASSERELLE = getenv('ECOUTE_PASSERELLE') ?: 'fish-audio/transcribe-2-pro';        // reconnaissance de la voix gratuite
+function cle_ok($v) { return is_string($v) && $v !== '' && !str_starts_with($v, 'COLLE_'); }
+function passerelle_jeton() {
+    foreach ([getenv('AI_GATEWAY_API_KEY'), $_SERVER['HTTP_X_VERCEL_OIDC_TOKEN'] ?? '', getenv('VERCEL_OIDC_TOKEN')] as $j)
+        if (is_string($j) && $j !== '') return $j;
+    return '';
+}
+function cerveau_dispo() { return cle_ok($GLOBALS['ANTHROPIC_KEY']) || passerelle_jeton() !== ''; }
+function voix_par_passerelle() { return !cle_ok($GLOBALS['AZURE_KEY']) && passerelle_jeton() !== ''; }
+// 'claude-haiku-5-5' (nom Anthropic) → 'anthropic/claude-haiku-5.5' (nom de la passerelle)
+function nom_passerelle($m) { return str_contains($m, '/') ? $m : 'anthropic/' . preg_replace('/-(\d+)-(\d+)$/', '-$1.$2', $m); }
+// Claude refusé par la passerelle (offre gratuite) : on s'en souvient une heure pour ne pas payer un aller-retour à chaque question
+function passerelle_claude_refuse($noter = false) {
+    if ($noter) { cache_set('passerelle_claude_ko', (string)time()); return true; }
+    return !cle_ok($GLOBALS['ANTHROPIC_KEY']) && cache_get('passerelle_claude_ko', 3600) !== null;
+}
+// les autres modèles ne connaissent ni le cache d'Anthropic, ni la recherche web intégrée, ni les citations
+function sans_extras_claude(array $c) {
+    $c = json_decode(json_encode($c));   // en objets : les {} vides restent des {} (un tableau [] serait refusé)
+    if (isset($c->tools)) {
+        $c->tools = array_values(array_filter($c->tools, fn($o) => isset($o->input_schema)));
+        foreach ($c->tools as $o) unset($o->cache_control);
+        if (!$c->tools) unset($c->tools);
+    }
+    if (is_array($c->system ?? null)) foreach ($c->system as $s) if (is_object($s)) unset($s->cache_control);
+    foreach ($c->messages ?? [] as $m) {
+        if (!is_array($m->content ?? null)) continue;
+        $blocs = [];
+        foreach ($m->content as $b) {
+            $t = $b->type ?? '';
+            if ($t === 'server_tool_use' || (str_ends_with($t, '_tool_result') && $t !== 'tool_result')) continue;
+            unset($b->cache_control, $b->citations);
+            $blocs[] = $b;
+        }
+        $m->content = $blocs ?: [(object)['type' => 'text', 'text' => '…']];
+    }
+    return (array)$c;
+}
+// prépare un appel au cerveau : [adresse, en-têtes, corps, gratuit ?]
+function cerveau_requete(array $corps, $secours = false) {
+    global $ANTHROPIC_KEY, $MODELE, $MODELE_SECOURS;
+    if (!$secours && cle_ok($ANTHROPIC_KEY)) {
+        $corps['model'] = $MODELE;
+        return [API_CLAUDE, ['content-type: application/json', 'x-api-key: ' . $ANTHROPIC_KEY, 'anthropic-version: 2023-06-01'], $corps, false];
+    }
+    $corps['model'] = $secours ? $MODELE_SECOURS : nom_passerelle($MODELE);
+    if (!str_starts_with($corps['model'], 'anthropic/')) $corps = sans_extras_claude($corps);
+    return [PASSERELLE . '/v1/messages', ['content-type: application/json', 'authorization: Bearer ' . passerelle_jeton(), 'anthropic-version: 2023-06-01'],
+        $corps, $secours];
+}
+// la passerelle répond 402/403 quand Claude n'est pas dans l'offre gratuite ou qu'il n'y a plus de crédit
+function passerelle_refus($code) { return $code === 402 || $code === 403; }
+// appel simple (sans flux) avec bascule sur le modèle gratuit ; renvoie [code, corps, gratuit ?]
+function cerveau_appel(array $corps, $delai = 60) {
+    $secours = passerelle_claude_refuse();
+    for ($essai = 0; $essai < 3; $essai++) {
+        [$url, $h, $c, $gratuit] = cerveau_requete($corps, $secours);
+        [$code, $body] = http($url, $h, json_encode($c, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $delai);
+        if (!$secours && !$gratuit && passerelle_refus($code) && !cle_ok($GLOBALS['ANTHROPIC_KEY'])) { passerelle_claude_refuse(true); $secours = true; $essai--; continue; }
+        if ($code === 200 || ($code !== 429 && $code < 500 && $code !== 0)) break;   // réessaie si surchargé (429 / 5xx)
+        usleep(800000 * ($essai + 1));
+    }
+    return [$code, $body, $gratuit];
+}
+
+// ---------------------------------------------------------------- son : WAV → son brut 16 kHz mono 16 bits (ce que le boîtier joue)
+// fonction pure : renvoie null si le fichier n'est pas un WAV lisible
+function wav_vers_pcm16k($wav) {
+    $n = strlen($wav);
+    if ($n < 44 || substr($wav, 0, 4) !== 'RIFF' || substr($wav, 8, 4) !== 'WAVE') return null;
+    $pos = 12; $fmt = null; $data = null;
+    while ($pos + 8 <= $n) {
+        $id = substr($wav, $pos, 4); $len = unpack('V', substr($wav, $pos + 4, 4))[1];
+        if ($id === 'fmt ' && $len >= 16) $fmt = unpack('vformat/vcanaux/Vtaux/Voctets/valign/vbits', substr($wav, $pos + 8, 16));
+        elseif ($id === 'data') { $data = substr($wav, $pos + 8, min($len, $n - $pos - 8)); break; }
+        $pos += 8 + $len + ($len & 1);
+    }
+    if (!$fmt || $data === null || $fmt['canaux'] < 1 || $fmt['canaux'] > 8 || $fmt['taux'] < 4000 || $fmt['taux'] > 192000) return null;
+    $flottant = $fmt['format'] === 3 && $fmt['bits'] === 32;
+    if (!$flottant && !(in_array($fmt['format'], [1, 0xFFFE], true) && $fmt['bits'] === 16)) return null;
+    $ech = $flottant ? array_values(unpack('g*', substr($data, 0, intdiv(strlen($data), 4) * 4)) ?: [])
+                     : array_values(unpack('v*', substr($data, 0, intdiv(strlen($data), 2) * 2)) ?: []);
+    $ch = $fmt['canaux']; $trames = intdiv(count($ech), $ch);
+    if ($trames < 2) return null;
+    $mono = [];
+    for ($i = 0; $i < $trames; $i++) {
+        $s = 0.0;
+        for ($k = 0; $k < $ch; $k++) {
+            $v = $ech[$i * $ch + $k];
+            $s += $flottant ? $v * 32767 : ($v >= 32768 ? $v - 65536 : $v);
+        }
+        $mono[] = $s / $ch;
+    }
+    $pas = $fmt['taux'] / 16000; $sortie = intdiv(($trames - 1) * 16000, $fmt['taux']) + 1; $out = [];
+    for ($j = 0; $j < $sortie; $j++) {
+        $x = $j * $pas; $i = (int)$x; $f = $x - $i;
+        $v = $mono[$i] + (($mono[$i + 1] ?? $mono[$i]) - $mono[$i]) * $f;
+        $out[] = (int)max(-32768, min(32767, round($v)));
+    }
+    return pack('v*', ...$out);
+}
+// voix de la passerelle : renvoie [code, son WAV ou null]
+function passerelle_parler($texte) {
+    [$c, $b] = http(PASSERELLE . '/v4/ai/speech-model', [
+        'authorization: Bearer ' . passerelle_jeton(), 'ai-gateway-protocol-version: 0.0.1', 'ai-speech-model-specification-version: 4',
+        'ai-model-id: ' . $GLOBALS['VOIX_PASSERELLE'], 'content-type: application/json',
+    ], json_encode(['text' => $texte, 'outputFormat' => 'wav'], JSON_UNESCAPED_UNICODE), 40);
+    $son = $c === 200 ? base64_decode((string)(json_decode((string)$b, true)['audio'] ?? ''), true) : null;
+    return [$c, $son ?: null];
+}
+// oreilles de la passerelle : renvoie [code, texte]
+function passerelle_ecouter($wav) {
+    [$c, $b] = http(PASSERELLE . '/v4/ai/transcription-model', [
+        'authorization: Bearer ' . passerelle_jeton(), 'ai-gateway-protocol-version: 0.0.1', 'ai-transcription-model-specification-version: 4',
+        'ai-model-id: ' . $GLOBALS['ECOUTE_PASSERELLE'], 'content-type: application/json',
+    ], json_encode(['audio' => base64_encode($wav), 'mediaType' => 'audio/wav']), 30);
+    return [$c, $c === 200 ? trim((string)(json_decode((string)$b, true)['text'] ?? '')) : ''];
+}
 $SOUVENIRS = DOSSIER_DONNEES . '/souvenirs.php';
 $REPERES = DOSSIER_DONNEES . '/reperes.php';
 $POSITION = DOSSIER_DONNEES . '/position.php';
@@ -232,14 +357,8 @@ if ($a === 'diag') {
     $ajout('Écriture des souvenirs', $ok, $ok ? 'souvenirs.php pourra être créé' : 'dossier en lecture seule', 'Dans le gestionnaire de fichiers, donne les droits 755 au dossier du compagnon.');
 
     $cle = fn($v) => $v !== '' && !str_starts_with($v, 'COLLE_');
-    if (!$cle($GLOBALS['ANTHROPIC_KEY'])) $ajout('Cerveau (Claude)', false, 'clé non renseignée', 'Colle ta clé d’API (elle commence par sk-ant-api03-) dans $ANTHROPIC_KEY, dans relay-config.php.');
-    elseif (!str_starts_with($GLOBALS['ANTHROPIC_KEY'], 'sk-ant-api')) $ajout('Cerveau (Claude)', false, 'ce n’est pas une clé d’API',
-        'Les clés d’API commencent par sk-ant-api03-. Crée-la sur console.anthropic.com → API Keys (« Ailleurs »). Un jeton d’abonnement ne marche pas ici.');
-    else {
-        $t0 = microtime(true);
-        [$c, $b] = http(API_CLAUDE, ['content-type: application/json', 'x-api-key: ' . $GLOBALS['ANTHROPIC_KEY'], 'anthropic-version: 2023-06-01'],
-            json_encode(['model' => $GLOBALS['MODELE'], 'max_tokens' => 5, 'messages' => [['role' => 'user', 'content' => 'Dis ok']]]), 20);
-        $msg = json_decode((string)$b, true)['error']['message'] ?? '';
+    $jeton = passerelle_jeton();
+    $conso = function () use ($ajout) {
         $u = usage_lire(); $auj = $u[date('Y-m-d')] ?? null; $sem = array_slice($u, -7, null, true);
         $tot = fn($k) => array_sum(array_column($sem, $k));
         $lu = $tot('cache_lu'); $ent = $tot('entree') + $lu + $tot('cache_ecrit');
@@ -250,17 +369,53 @@ if ($a === 'diag') {
         $c30 = array_sum(array_map('usage_cout', $u30)); $c7 = array_sum(array_map('usage_cout', $sem));
         $ajout('Coût de l’IA', true, 'aujourd’hui ' . usage_dollars($auj ? usage_cout($auj) : 0) . ' · 7 jours ' . usage_dollars($c7) . ' · 30 jours ' . usage_dollars($c30)
             . ($q30 ? ' · ' . usage_dollars($c30 / $q30, 4) . ' par question en moyenne, soit ≈ ' . usage_dollars($c30 / $q30 * 20 * 30) . ' par mois pour 20 questions par jour' : ''));
+    };
+    if (cle_ok($GLOBALS['ANTHROPIC_KEY']) && !str_starts_with($GLOBALS['ANTHROPIC_KEY'], 'sk-ant-api'))
+        $ajout('Cerveau (Claude)', false, 'ce n’est pas une clé d’API',
+            'Les clés d’API commencent par sk-ant-api03-. Sur Vercel, tu peux aussi laisser ANTHROPIC_KEY vide : la passerelle de Vercel s’en occupe. Un jeton d’abonnement ne marche pas ici.');
+    elseif (cle_ok($GLOBALS['ANTHROPIC_KEY'])) {
+        $t0 = microtime(true);
+        [$c, $b] = http(API_CLAUDE, ['content-type: application/json', 'x-api-key: ' . $GLOBALS['ANTHROPIC_KEY'], 'anthropic-version: 2023-06-01'],
+            json_encode(['model' => $GLOBALS['MODELE'], 'max_tokens' => 5, 'messages' => [['role' => 'user', 'content' => 'Dis ok']]]), 20);
+        $msg = json_decode((string)$b, true)['error']['message'] ?? '';
+        $conso();
         $ms = (int)round((microtime(true) - $t0) * 1000);
         $ajout('Cerveau (Claude)', $c === 200, $c === 200 ? 'répond en ' . $ms . ' ms (' . $GLOBALS['MODELE'] . ')' : "erreur $c $msg",
             $c === 401 ? 'Clé refusée : vérifie-la sur console.anthropic.com.' : ($c === 404 ? 'Nom de modèle inconnu : vérifie $MODELE.' : ($c === 400 && str_contains($msg, 'credit') ? 'Plus de crédit : recharge ton compte sur console.anthropic.com.' : ($c === 0 ? 'Le serveur n’arrive pas à joindre l’API (délai dépassé ou connexion sortante bloquée).' : 'Vérifie la clé, le modèle et le crédit sur console.anthropic.com.'))));
-    }
+    } elseif ($jeton !== '') {
+        // sans clé : passerelle de Vercel. Claude d'abord, sinon le modèle gratuit
+        $essai = function ($secours) {
+            [$url, $h, $corps] = cerveau_requete(['max_tokens' => 50, 'messages' => [['role' => 'user', 'content' => 'Réponds juste : ok']]], $secours);
+            $t0 = microtime(true);
+            [$c, $b] = http($url, $h, json_encode($corps), 25);
+            return [$c, json_decode((string)$b, true)['error']['message'] ?? '', (int)round((microtime(true) - $t0) * 1000), $corps['model']];
+        };
+        [$c, $msg, $ms, $mod] = $essai(false);
+        if ($c === 200) @unlink(sys_get_temp_dir() . '/compagnon_' . md5('passerelle_claude_ko'));   // Claude remarche : on oublie le refus
+        if ($c === 200) { $conso(); $ajout('Cerveau (Claude, passerelle Vercel)', true, "répond en $ms ms ($mod) — sans clé à coller"); }
+        else {
+            if (passerelle_refus($c)) passerelle_claude_refuse(true);
+            [$c2, $msg2, $ms2, $mod2] = $essai(true);
+            $ajout('Cerveau (passerelle Vercel)', $c2 === 200,
+                $c2 === 200 ? "Claude pas compris dans ton offre gratuite (erreur $c) → modèle gratuit $mod2, répond en $ms2 ms" : "erreur $c2 $msg2",
+                $c2 === 401 ? 'Jeton refusé : dans Vercel → ton projet → Settings → Security, vérifie que « OIDC Federation » est activé, puis redéploie.'
+                    : 'Ouvre l’onglet « AI Gateway » de ton compte Vercel une fois (il peut demander de vérifier ton compte), puis redéploie.');
+        }
+    } else $ajout('Cerveau (Claude)', false, 'aucune clé, et pas sur Vercel',
+        'Le plus simple : mets le relais sur Vercel, il n’y a alors aucune clé à remplir. Sinon colle une clé d’API (sk-ant-api03-…) dans $ANTHROPIC_KEY.');
     if (!$cle($GLOBALS['PRIM_KEY'])) $ajout('Transports (PRIM)', false, 'clé non renseignée', 'Colle ton jeton dans $PRIM_KEY (prim.iledefrance-mobilites.fr → Mes jetons).');
     else {
         $qs = preg_replace('/%5B\d+%5D/', '%5B%5D', http_build_query(['q' => 'Châtelet', 'type' => ['stop_area'], 'count' => 1]));
         [$c] = http(NAV . 'places?' . $qs, ['Accept: application/json', 'apikey: ' . $GLOBALS['PRIM_KEY']]);
         $ajout('Transports (PRIM)', $c === 200, $c === 200 ? 'répond' : "erreur $c", $c === 401 || $c === 403 ? 'Jeton refusé : régénère-le sur PRIM et vérifie que l’API Navitia est bien abonnée.' : 'Vérifie ton jeton PRIM.');
     }
-    if (!$cle($GLOBALS['AZURE_KEY'])) $ajout('Voix réaliste (Azure)', false, 'clé non renseignée (voix du téléphone utilisée)', 'Colle ta clé Speech dans $AZURE_KEY et la bonne région dans $AZURE_REGION.');
+    if (voix_par_passerelle()) {
+        [$c, $wav] = passerelle_parler('Bonjour');
+        $ok = $wav !== null && wav_vers_pcm16k($wav) !== null;
+        $ajout('Voix et écoute (passerelle Vercel)', $ok, $ok ? 'voix gratuite ' . $GLOBALS['VOIX_PASSERELLE'] . ' — sans clé Azure' : ($wav ? 'la voix ne renvoie pas un WAV lisible' : "erreur $c"),
+            $c === 401 ? 'Jeton refusé : active « OIDC Federation » dans les réglages Security du projet Vercel, puis redéploie.' : 'Mets VOIX_PASSERELLE sur un autre modèle de voix (ex. fish-audio/s3-pro), ou une clé Azure.');
+    } else
+    if (!$cle($GLOBALS['AZURE_KEY'])) $ajout('Voix réaliste', false, 'pas de clé Azure et pas sur Vercel (voix du téléphone utilisée)', 'Le plus simple : mets le relais sur Vercel (voix gratuite, rien à remplir). Sinon colle une clé Speech dans $AZURE_KEY.');
     else {
         [$c] = http("https://{$GLOBALS['AZURE_REGION']}.tts.speech.microsoft.com/cognitiveservices/v1",
             ['Ocp-Apim-Subscription-Key: ' . $GLOBALS['AZURE_KEY'], 'Content-Type: application/ssml+xml', 'X-Microsoft-OutputFormat: audio-16khz-32kbitrate-mono-mp3'],
@@ -2115,20 +2270,11 @@ function usage_noter($u, $nouvelleQuestion = false) {
 }
 
 function claude($system, $messages) {
-    global $ANTHROPIC_KEY, $MODELE, $OUTILS;
-    $req = json_encode(['model' => $MODELE, 'max_tokens' => 1500, 'system' => $system, 'tools' => outils_avec_cache(), 'messages' => $messages],
-        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    for ($essai = 0; $essai < 3; $essai++) {   // réessaie si l'API est surchargée (429 / 5xx)
-        [$code, $body] = http(API_CLAUDE, [
-            'content-type: application/json', 'x-api-key: ' . $ANTHROPIC_KEY, 'anthropic-version: 2023-06-01',
-        ], $req, 60);
-        if ($code === 200 || ($code !== 429 && $code < 500 && $code !== 0)) break;
-        usleep(800000 * ($essai + 1));
-    }
+    [$code, $body, $gratuit] = cerveau_appel(['max_tokens' => 1500, 'system' => $system, 'tools' => outils_avec_cache(), 'messages' => $messages], 60);
     if ($code !== 200) error_log("compagnon: API Claude $code " . substr((string)$body, 0, 300));
     // décodé en objets pour renvoyer les blocs de recherche intacts au tour suivant
     $r = $code === 200 ? json_decode($body) : null;
-    if ($r) usage_noter($r->usage ?? null);
+    if ($r) usage_noter($gratuit ? null : ($r->usage ?? null));
     return $r;
 }
 
@@ -2140,15 +2286,15 @@ function sse($ev, $data) {
 }
 // même appel que claude(), mais en flux : chaque morceau de texte est envoyé à la page dès qu'il arrive
 function claude_flux($system, $messages) {
-    global $ANTHROPIC_KEY, $MODELE, $OUTILS;
-    $req = json_encode(['model' => $MODELE, 'max_tokens' => 1500, 'system' => $system, 'tools' => outils_avec_cache(), 'messages' => $messages, 'stream' => true],
-        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $secours = passerelle_claude_refuse();
     for ($essai = 0; $essai < 3; $essai++) {
+        [$url, $entetes, $corps, $gratuit] = cerveau_requete(['max_tokens' => 1500, 'system' => $system, 'tools' => outils_avec_cache(), 'messages' => $messages, 'stream' => true], $secours);
+        $req = json_encode($corps, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $blocs = []; $json = []; $stop = null; $tampon = ''; $brut = ''; $envoye = false; $usage = new stdClass();
-        $ch = curl_init(API_CLAUDE);
+        $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_POST => true, CURLOPT_POSTFIELDS => $req, CURLOPT_TIMEOUT => 90, CURLOPT_USERAGENT => UA,
-            CURLOPT_HTTPHEADER => ['content-type: application/json', 'x-api-key: ' . $ANTHROPIC_KEY, 'anthropic-version: 2023-06-01'],
+            CURLOPT_HTTPHEADER => $entetes,
             CURLOPT_WRITEFUNCTION => function ($ch, $morceau) use (&$blocs, &$json, &$stop, &$tampon, &$brut, &$envoye, &$usage) {
                 $brut .= strlen($brut) < 4000 ? $morceau : '';
                 $tampon .= str_replace("\r\n", "\n", $morceau);
@@ -2186,8 +2332,9 @@ function claude_flux($system, $messages) {
         curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
-        if ($code === 200 && $stop !== null) { ksort($blocs); usage_noter($usage); return (object)['content' => array_values($blocs), 'stop_reason' => $stop]; }
+        if ($code === 200 && $stop !== null) { ksort($blocs); usage_noter($gratuit ? null : $usage); return (object)['content' => array_values($blocs), 'stop_reason' => $stop]; }
         error_log("compagnon: API Claude (flux) $code " . substr($brut, 0, 300));
+        if (!$envoye && !$secours && !$gratuit && passerelle_refus($code) && !cle_ok($GLOBALS['ANTHROPIC_KEY'])) { passerelle_claude_refuse(true); $secours = true; $essai--; continue; }
         if ($envoye || ($code !== 429 && $code < 500 && $code !== 0)) break;   // déjà commencé à parler : on ne recommence pas
         usleep(800000 * ($essai + 1));
     }
@@ -3006,8 +3153,24 @@ if ($a === 'tts') {
     $debit = max(0.8, min(1.3, (float)($inTts['debit'] ?? 1) ?: 1));
     $pct = (int)round(($debit - 1) * 100);
     if ($texte === '') json_out(['erreur' => 'texte vide'], 400);
-    if (!$cleOk($AZURE_KEY)) json_out(['erreur' => 'voix non configurée'], 503);
     $pcm = ($inTts['format'] ?? '') === 'pcm';   // le boîtier veut du son brut 16 kHz
+    if (voix_par_passerelle()) {   // pas de clé Azure : voix gratuite de la passerelle Vercel
+        $f = sys_get_temp_dir() . '/compagnon_' . md5('ttsp_' . $VOIX_PASSERELLE . ($pcm ? 'pcm' : '') . $texte);
+        if (!is_file($f)) {
+            [$code, $wav] = passerelle_parler($texte);
+            if (!$wav) { error_log("compagnon: voix passerelle $code"); json_out(['erreur' => 'voix indisponible', 'code' => $code], 502); }
+            if ($pcm) {
+                $brut = wav_vers_pcm16k($wav);
+                if ($brut === null) { error_log('compagnon: voix passerelle, format non WAV'); json_out(['erreur' => 'format de voix inattendu'], 502); }
+                $wav = $brut;
+            }
+            file_put_contents($f, $wav);
+        }
+        header('Content-Type: ' . ($pcm ? 'audio/L16; rate=16000; channels=1' : 'audio/wav'));
+        header('Content-Length: ' . filesize($f));
+        readfile($f); exit;
+    }
+    if (!$cleOk($AZURE_KEY)) json_out(['erreur' => 'voix non configurée'], 503);
     $f = sys_get_temp_dir() . '/compagnon_' . md5('tts_' . $VOIX . $pct . ($pcm ? 'pcm' : '') . $texte);
     if (!is_file($f)) {
         $ssml = '<speak version="1.0" xml:lang="fr-FR"><voice name="' . $VOIX . '"><prosody rate="' . ($pct >= 0 ? '+' : '') . $pct . '%">'
@@ -3027,7 +3190,7 @@ if ($a === 'tts') {
 
 // ---------------------------------------------------------------- initiative : le boîtier propose de lui-même quelque chose d'utile
 if ($a === 'proactif' && $APPAREIL) {
-    if (!$cleOk($ANTHROPIC_KEY)) json_out(['rien' => true]);
+    if (!cerveau_dispo()) json_out(['rien' => true]);
     // l'initiative compte dans la consommation et se tait quand le plafond du jour approche
     if ($QUOTA_JOUR > 0 && (usage_lire()[date('Y-m-d')]['questions'] ?? 0) >= $QUOTA_JOUR * 0.8) json_out(['rien' => true]);
     $ag = agenda_affichage();
@@ -3056,12 +3219,12 @@ if ($a === 'proactif' && $APPAREIL) {
          . "une tâche oubliée, l'heure d'aller dormir, un encouragement, une petite idée amusante de temps en temps. Au plus une fois par jour, tu peux aussi lui faire découvrir une de tes fonctions (« Tu savais que je peux… ? ») avec une idée à toucher pour l'essayer. Ne répète pas ce que tu as déjà dit aujourd'hui. "
          . "Si rien ne vaut le coup, réponds exactement {\"rien\":true}. Sinon réponds UNIQUEMENT en JSON : "
          . "{\"dire\":\"1 ou 2 phrases courtes, naturelles\",\"humeur\":\"content|surpris|neutre|clin\",\"idee\":\"une suite à toucher, courte, à la première personne, ou vide\"}.";
-    $req = json_encode(['model' => $MODELE, 'max_tokens' => 200, 'system' => $sys,
-        'messages' => [['role' => 'user', 'content' => json_encode($ctx, JSON_UNESCAPED_UNICODE)]]], JSON_UNESCAPED_UNICODE);
-    [$c, $b] = http(API_CLAUDE, ['content-type: application/json', 'x-api-key: ' . $ANTHROPIC_KEY, 'anthropic-version: 2023-06-01'], $req, 30);
+    [$c, $b, $gratuit] = cerveau_appel(['max_tokens' => 200, 'system' => $sys,
+        'messages' => [['role' => 'user', 'content' => json_encode($ctx, JSON_UNESCAPED_UNICODE)]]], 30);
     $rep = $c === 200 ? json_decode((string)$b) : null;
-    if ($rep) usage_noter($rep->usage ?? null);
-    $txt = (string)($rep->content[0]->text ?? '');
+    if ($rep) usage_noter($gratuit ? null : ($rep->usage ?? null));
+    $txt = '';
+    foreach ($rep->content ?? [] as $bl) if (($bl->type ?? '') === 'text') { $txt = (string)$bl->text; break; }
     $j = preg_match('/\{.*\}/s', $txt, $mm) ? json_decode($mm[0], true) : null;
     if (!$j || !empty($j['rien']) || trim((string)($j['dire'] ?? '')) === '') json_out(['rien' => true]);
     $dits = json_decode((string)cache_get('proactif_' . date('Ymd'), 86400), true) ?: [];
@@ -3074,7 +3237,12 @@ if ($a === 'proactif' && $APPAREIL) {
 if ($a === 'ecoute') {
     $wav = file_get_contents('php://input', false, null, 0, 3000000);
     if (strlen($wav) < 3000) json_out(['texte' => '']);
-    if (!$cleOk($AZURE_KEY)) json_out(['erreur' => 'Azure non configuré : il faut $AZURE_KEY dans relay.php pour que je comprenne ta voix.'], 503);
+    if (voix_par_passerelle()) {   // pas de clé Azure : oreilles gratuites de la passerelle Vercel
+        [$c, $txt] = passerelle_ecouter($wav);
+        if ($c !== 200) { error_log("compagnon: écoute passerelle $c"); json_out(['erreur' => 'écoute indisponible', 'code' => $c], 502); }
+        json_out(['texte' => $txt]);
+    }
+    if (!$cleOk($AZURE_KEY)) json_out(['erreur' => 'Pas de quoi comprendre ta voix : mets le relais sur Vercel (rien à remplir) ou une clé $AZURE_KEY.'], 503);
     [$c, $b] = http("https://$AZURE_REGION.stt.speech.microsoft.com/speech/recognition/conversation/cognitiveservices/v1?language=fr-FR&format=simple&profanity=raw",
         ['Ocp-Apim-Subscription-Key: ' . $AZURE_KEY, 'Content-Type: audio/wav; codecs=audio/pcm; samplerate=16000', 'Accept: application/json'], $wav, 30);
     if ($c !== 200) { error_log("compagnon: Azure STT $c"); json_out(['erreur' => 'écoute indisponible', 'code' => $c], 502); }
