@@ -20,6 +20,7 @@ $PRIX           = ['entree' => 0.10, 'sortie' => 0.50, 'cache_ecrit' => 0.125, '
 $PRIM_KEY       = 'COLLE_TA_CLE_PRIM_ICI';         // prim.iledefrance-mobilites.fr → Mes jetons
 $AZURE_KEY      = 'COLLE_TA_CLE_AZURE_ICI';        // Azure → ressource "Speech" (offre gratuite F0)
 $AZURE_REGION   = 'francecentral';
+$GROQ_KEY       = '';                              // facultatif : console.groq.com → API Keys (gratuit, sans carte) = écoute plus précise
 $VOIX           = 'fr-FR-RemyMultilingualNeural';  // ou fr-FR-HenriNeural, fr-FR-DeniseNeural, fr-FR-VivienneMultilingualNeural
 $NOM            = 'Komi';
 $TON_PRENOM     = 'Hector';
@@ -37,7 +38,7 @@ $PERSONNALITE   = "Tu es drôle, chaleureux, un peu taquin, curieux, avec un cô
 if (is_file(__DIR__ . '/relay-config.php')) require __DIR__ . '/relay-config.php';
 // Sur Vercel (ou tout hébergeur à variables d'environnement), les réglages viennent de là : ANTHROPIC_KEY, AZURE_KEY…
 foreach (['PHRASE_SECRETE', 'ANTHROPIC_KEY', 'PRIM_KEY', 'AZURE_KEY', 'AZURE_REGION', 'VOIX', 'TON_PRENOM', 'TA_VILLE', 'LAPOSTE_KEY',
-          'TMDB_KEY', 'SPOTIFY_ID', 'SPOTIFY_SECRET', 'CODE_APPAREIL', 'MODELE'] as $__v) {
+          'TMDB_KEY', 'SPOTIFY_ID', 'SPOTIFY_SECRET', 'CODE_APPAREIL', 'MODELE', 'GROQ_KEY'] as $__v) {
     $__e = getenv($__v);
     if ($__e !== false && $__e !== '') $$__v = $__e;
 }
@@ -242,6 +243,88 @@ function passerelle_ecouter($wav) {
     ], json_encode(['audio' => base64_encode($wav), 'mediaType' => 'audio/wav']), 30);
     return [$c, $c === 200 ? trim((string)(json_decode((string)$b, true)['text'] ?? '')) : ''];
 }
+
+// ---------------------------------------------------------------- voix et oreilles calculées sur Vercel même (api/voix.py) : aucune clé, aucun compte
+function sur_vercel() { return (string)getenv('VERCEL') !== '' || isset($_SERVER['HTTP_X_VERCEL_ID']); }
+function voix_locale_dispo() { return sur_vercel() && strlen((string)$GLOBALS['CODE_APPAREIL']) >= 12 && getenv('VOIX_LOCALE') !== '0'; }
+// [code, corps] ; le jeton prouve à api/voix.py que l'appel vient du relais
+function voix_locale($mode, $corps, $type, $delai = 55) {
+    $hote = (string)(getenv('VERCEL_PROJECT_PRODUCTION_URL') ?: ($_SERVER['HTTP_HOST'] ?? ''));
+    $hote = preg_replace('/[^a-z0-9.\-]/i', '', $hote);
+    $base = getenv('VOIX_LOCALE_URL') ?: "https://$hote";   // VOIX_LOCALE_URL : pour les essais hors de Vercel
+    if ($hote === '' && !getenv('VOIX_LOCALE_URL')) return [0, ''];
+    return http("$base/api/voix?m=$mode", ['content-type: ' . $type, 'x-komi-jeton: ' . hash('sha256', 'komi-voix:' . $GLOBALS['CODE_APPAREIL'])], $corps, $delai);
+}
+function genre_voix($v) { return preg_match('/Remy|Henri/i', (string)$v) ? 'homme' : 'femme'; }
+// son brut 16 kHz mono 16 bits → fichier WAV (fonction pure)
+function pcm_en_wav($pcm, $taux = 16000) {
+    return 'RIFF' . pack('V', 36 + strlen($pcm)) . 'WAVE' . 'fmt ' . pack('VvvVVvv', 16, 1, 1, $taux, $taux * 2, 2, 16) . 'data' . pack('V', strlen($pcm)) . $pcm;
+}
+// Whisper « entend » parfois ces phrases dans un silence : on les ignore (fonction pure)
+function sans_hallucination($t) {
+    $t = trim((string)$t);
+    return preg_match('/^(sous-titr|merci d.avoir regard|abonnez-vous|amara\.org|\.+$)/iu', $t) ? '' : $t;
+}
+// écoute avec Groq (Whisper, gratuit sans carte) : [code, texte]
+function groq_ecouter($wav) {
+    [$c, $b] = http('https://api.groq.com/openai/v1/audio/transcriptions', ['authorization: Bearer ' . $GLOBALS['GROQ_KEY']],
+        ['file' => new CURLStringFile($wav, 'voix.wav', 'audio/wav'), 'model' => 'whisper-large-v3-turbo', 'language' => 'fr',
+         'response_format' => 'json', 'temperature' => '0'], 30);
+    return [$c, $c === 200 ? sans_hallucination(json_decode((string)$b, true)['text'] ?? '') : ''];
+}
+// fabrique la voix sans Azure : Vercel d'abord, puis la passerelle. Renvoie [code, son brut 16 kHz ou null]
+function voix_sans_azure($texte, $genre, $debit) {
+    $code = 0;
+    if (voix_locale_dispo()) {
+        [$code, $b] = voix_locale('parler', json_encode(['texte' => $texte, 'genre' => $genre, 'debit' => $debit], JSON_UNESCAPED_UNICODE), 'application/json');
+        if ($code === 200 && strlen((string)$b) > 200) return [200, $b];
+        error_log($GLOBALS['ERREUR_VOIX'] = "compagnon: voix Vercel $code " . substr((string)$b, 0, 200));
+    }
+    if (passerelle_jeton() !== '') {
+        [$code, $wav] = passerelle_parler($texte);
+        $brut = $wav ? wav_vers_pcm16k($wav) : null;
+        if ($brut !== null) return [200, $brut];
+    }
+    return [$code, null];
+}
+// comprend la voix sans Azure : Groq si clé, puis Vercel, puis la passerelle. Renvoie [code, texte]
+function ecoute_sans_azure($wav) {
+    $code = 0;
+    if (cle_ok($GLOBALS['GROQ_KEY'])) {
+        [$code, $t] = groq_ecouter($wav);
+        if ($code === 200) return [200, $t];
+        error_log($GLOBALS['ERREUR_ECOUTE'] = "compagnon: écoute Groq $code");
+    }
+    if (voix_locale_dispo()) {
+        [$code, $b] = voix_locale('ecouter', $wav, 'audio/wav', 40);
+        if ($code === 200) return [200, trim((string)(json_decode((string)$b, true)['texte'] ?? ''))];
+        error_log($GLOBALS['ERREUR_ECOUTE'] = "compagnon: écoute Vercel $code " . substr((string)$b, 0, 200));
+    }
+    if (passerelle_jeton() !== '') {
+        [$code, $t] = passerelle_ecouter($wav);
+        if ($code === 200) return [200, $t];
+    }
+    return [$code, ''];
+}
+// essai complet : Komi dit une phrase, puis l'écoute et la retranscrit (pour le diagnostic)
+function essai_voix_ecoute() {
+    $GLOBALS['ERREUR_VOIX'] = $GLOBALS['ERREUR_ECOUTE'] = '';
+    $t0 = microtime(true);
+    [$cv, $pcm] = voix_sans_azure('Bonjour, je suis Komi, ton compagnon.', genre_voix($GLOBALS['VOIX']), 1);
+    $r = ['moteur_voix' => voix_locale_dispo() ? 'Piper, sur Vercel' : 'passerelle Vercel',
+          'moteur_ecoute' => cle_ok($GLOBALS['GROQ_KEY']) ? 'Groq Whisper' : (voix_locale_dispo() ? 'Vosk, sur Vercel' : 'passerelle Vercel'),
+          'voix_ok' => $pcm !== null, 'voix_code' => $cv, 'voix_ms' => (int)round((microtime(true) - $t0) * 1000),
+          'voix_secondes' => $pcm ? round(strlen($pcm) / 32000, 1) : 0, 'voix_erreur' => $GLOBALS['ERREUR_VOIX']];
+    if ($pcm) {
+        $t1 = microtime(true);
+        [$ce, $txt] = ecoute_sans_azure(pcm_en_wav($pcm));
+        $r += ['ecoute_ok' => $ce === 200 && $txt !== '', 'ecoute_code' => $ce, 'entendu' => $txt,
+               'ecoute_ms' => (int)round((microtime(true) - $t1) * 1000), 'ecoute_erreur' => $GLOBALS['ERREUR_ECOUTE']];
+    }
+    return $r;
+}
+function voix_sans_azure_dispo() { return voix_locale_dispo() || passerelle_jeton() !== ''; }
+function ecoute_sans_azure_dispo() { return cle_ok($GLOBALS['GROQ_KEY']) || voix_sans_azure_dispo(); }
 $SOUVENIRS = DOSSIER_DONNEES . '/souvenirs.php';
 $REPERES = DOSSIER_DONNEES . '/reperes.php';
 $POSITION = DOSSIER_DONNEES . '/position.php';
@@ -263,8 +346,9 @@ if ((($_GET['a'] ?? '') === 'spotify_connexion' || (isset($_GET['code'], $_GET['
 // bilan public, sans aucun secret : l'installation Vercel est-elle prête ? (les essais réels sont limités à un toutes les 10 minutes)
 if (($_GET['a'] ?? '') === 'sante' && !$APPAREIL) {
     $r = ['php' => PHP_VERSION, 'passerelle' => passerelle_jeton() !== '', 'stockage' => (bool)kv_conf(), 'code_appareil' => strlen($CODE_APPAREIL) >= 12,
-          'cle_anthropic' => cle_ok($ANTHROPIC_KEY), 'cle_azure' => cle_ok($AZURE_KEY)];
-    if ($r['passerelle']) {
+          'cle_anthropic' => cle_ok($ANTHROPIC_KEY), 'cle_azure' => cle_ok($AZURE_KEY), 'cle_groq' => cle_ok($GROQ_KEY),
+          'sur_vercel' => sur_vercel(), 'voix_vercel' => voix_locale_dispo()];
+    if ($r['passerelle'] || $r['voix_vercel']) {
         $essais = json_decode((string)cache_get('sante_essais', 600), true);
         if (!$essais) {
             $test = function ($secours) {
@@ -272,9 +356,8 @@ if (($_GET['a'] ?? '') === 'sante' && !$APPAREIL) {
                 [$c, $b] = http($url, $h, json_encode($corps), 25);
                 return ['modele' => $corps['model'], 'code' => $c, 'erreur' => $c === 200 ? '' : mb_substr((string)(json_decode((string)$b, true)['error']['message'] ?? ''), 0, 160)];
             };
-            [$cv, $wav] = passerelle_parler('Bonjour');
             $essais = ['cerveau' => cle_ok($ANTHROPIC_KEY) ? 'clé personnelle' : $test(false), 'cerveau_gratuit' => $test(true),
-                       'voix' => ['code' => $cv, 'wav_lisible' => $wav !== null && wav_vers_pcm16k($wav) !== null], 'quand' => date('H:i')];
+                       'voix_et_ecoute' => cle_ok($AZURE_KEY) ? 'clé Azure' : essai_voix_ecoute(), 'quand' => date('H:i')];
             cache_set('sante_essais', json_encode($essais, JSON_UNESCAPED_UNICODE));
         }
         $r['essais'] = $essais;
@@ -431,11 +514,12 @@ if ($a === 'diag') {
         [$c] = http(NAV . 'places?' . $qs, ['Accept: application/json', 'apikey: ' . $GLOBALS['PRIM_KEY']]);
         $ajout('Transports (PRIM)', $c === 200, $c === 200 ? 'répond' : "erreur $c", $c === 401 || $c === 403 ? 'Jeton refusé : régénère-le sur PRIM et vérifie que l’API Navitia est bien abonnée.' : 'Vérifie ton jeton PRIM.');
     }
-    if (voix_par_passerelle()) {
-        [$c, $wav] = passerelle_parler('Bonjour');
-        $ok = $wav !== null && wav_vers_pcm16k($wav) !== null;
-        $ajout('Voix et écoute (passerelle Vercel)', $ok, $ok ? 'voix gratuite ' . $GLOBALS['VOIX_PASSERELLE'] . ' — sans clé Azure' : ($wav ? 'la voix ne renvoie pas un WAV lisible' : "erreur $c"),
-            $c === 401 ? 'Jeton refusé : active « OIDC Federation » dans les réglages Security du projet Vercel, puis redéploie.' : 'Mets VOIX_PASSERELLE sur un autre modèle de voix (ex. fish-audio/s3-pro), ou une clé Azure.');
+    if (!cle_ok($GLOBALS['AZURE_KEY']) && voix_sans_azure_dispo()) {
+        $e = essai_voix_ecoute();
+        $ajout('Voix (' . $e['moteur_voix'] . ')', $e['voix_ok'], $e['voix_ok'] ? 'phrase de ' . $e['voix_secondes'] . ' s fabriquée en ' . $e['voix_ms'] . ' ms — sans clé' : 'erreur ' . $e['voix_code'] . ' ' . $e['voix_erreur'],
+            'Le premier appel télécharge la voix (≈ 60 Mo) : réessaie dans une minute. Vérifie aussi que CODE_APPAREIL est bien réglé sur Vercel.');
+        if ($e['voix_ok']) $ajout('Écoute (' . $e['moteur_ecoute'] . ')', $e['ecoute_ok'], $e['ecoute_ok'] ? 'a entendu « ' . $e['entendu'] . ' » en ' . $e['ecoute_ms'] . ' ms' : 'erreur ' . $e['ecoute_code'] . ' ' . $e['ecoute_erreur'],
+            'Le premier appel télécharge le modèle d’écoute (≈ 40 Mo) : réessaie dans une minute. Pour une écoute plus précise, mets une clé gratuite GROQ_KEY.');
     } else
     if (!$cle($GLOBALS['AZURE_KEY'])) $ajout('Voix réaliste', false, 'pas de clé Azure et pas sur Vercel (voix du téléphone utilisée)', 'Le plus simple : mets le relais sur Vercel (voix gratuite, rien à remplir). Sinon colle une clé Speech dans $AZURE_KEY.');
     else {
@@ -3176,17 +3260,13 @@ if ($a === 'tts') {
     $pct = (int)round(($debit - 1) * 100);
     if ($texte === '') json_out(['erreur' => 'texte vide'], 400);
     $pcm = ($inTts['format'] ?? '') === 'pcm';   // le boîtier veut du son brut 16 kHz
-    if (voix_par_passerelle()) {   // pas de clé Azure : voix gratuite de la passerelle Vercel
-        $f = sys_get_temp_dir() . '/compagnon_' . md5('ttsp_' . $VOIX_PASSERELLE . ($pcm ? 'pcm' : '') . $texte);
+    if (!cle_ok($AZURE_KEY) && voix_sans_azure_dispo()) {   // pas de clé Azure : voix calculée sur Vercel (Piper), sinon la passerelle
+        $genre = genre_voix($VOIX);
+        $f = sys_get_temp_dir() . '/compagnon_' . md5('ttsv_' . $genre . $pct . ($pcm ? 'pcm' : '') . $texte);
         if (!is_file($f)) {
-            [$code, $wav] = passerelle_parler($texte);
-            if (!$wav) { error_log("compagnon: voix passerelle $code"); json_out(['erreur' => 'voix indisponible', 'code' => $code], 502); }
-            if ($pcm) {
-                $brut = wav_vers_pcm16k($wav);
-                if ($brut === null) { error_log('compagnon: voix passerelle, format non WAV'); json_out(['erreur' => 'format de voix inattendu'], 502); }
-                $wav = $brut;
-            }
-            file_put_contents($f, $wav);
+            [$code, $brut] = voix_sans_azure($texte, $genre, $debit);
+            if ($brut === null) json_out(['erreur' => 'voix indisponible', 'code' => $code], 502);
+            file_put_contents($f, $pcm ? $brut : pcm_en_wav($brut));
         }
         header('Content-Type: ' . ($pcm ? 'audio/L16; rate=16000; channels=1' : 'audio/wav'));
         header('Content-Length: ' . filesize($f));
@@ -3259,9 +3339,9 @@ if ($a === 'proactif' && $APPAREIL) {
 if ($a === 'ecoute') {
     $wav = file_get_contents('php://input', false, null, 0, 3000000);
     if (strlen($wav) < 3000) json_out(['texte' => '']);
-    if (voix_par_passerelle()) {   // pas de clé Azure : oreilles gratuites de la passerelle Vercel
-        [$c, $txt] = passerelle_ecouter($wav);
-        if ($c !== 200) { error_log("compagnon: écoute passerelle $c"); json_out(['erreur' => 'écoute indisponible', 'code' => $c], 502); }
+    if (!cle_ok($AZURE_KEY) && ecoute_sans_azure_dispo()) {   // pas de clé Azure : Groq, Vercel (Vosk) ou la passerelle
+        [$c, $txt] = ecoute_sans_azure($wav);
+        if ($c !== 200) { error_log("compagnon: écoute $c"); json_out(['erreur' => 'écoute indisponible', 'code' => $c], 502); }
         json_out(['texte' => $txt]);
     }
     if (!$cleOk($AZURE_KEY)) json_out(['erreur' => 'Pas de quoi comprendre ta voix : mets le relais sur Vercel (rien à remplir) ou une clé $AZURE_KEY.'], 503);

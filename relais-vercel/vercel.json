@@ -1,9 +1,23 @@
 {
   "functions": {
-    "api/relay.php": { "runtime": "vercel-php@0.7.4", "maxDuration": 60, "memory": 1024 }
+    "api/relay.php": {
+      "runtime": "vercel-php@0.7.4",
+      "maxDuration": 60,
+      "memory": 1024
+    },
+    "api/voix.py": {
+      "maxDuration": 60,
+      "memory": 2048
+    }
   },
   "routes": [
-    { "src": "/relay.php", "dest": "/api/relay.php" },
-    { "src": "/", "dest": "/api/relay.php" }
+    {
+      "src": "/relay.php",
+      "dest": "/api/relay.php"
+    },
+    {
+      "src": "/",
+      "dest": "/api/relay.php"
+    }
   ]
 }
