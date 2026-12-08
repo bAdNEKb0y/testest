@@ -81,9 +81,9 @@ button.second{background:#1a222d;color:var(--t)}button.danger{background:#2a1416
 </section>
 
 <section><h2>Premier essai</h2>
-<p class="note" style="margin-top:0">Le mode test affiche 4 cibles, le niveau du micro et un bouton pour le son. Si le rond n'apparaît pas sous ton doigt, change le sens du toucher.</p>
-<p class="ligne"><button class="second" onclick="cmd('test')">Mode test sur l'écran</button><button class="second" onclick="cmd('fermer')">Fermer</button></p>
-<label>Sens du toucher</label><select id="sens_toucher" onchange="sauver(['sens_toucher'])"><option value="0">Normal</option><option value="1">Gauche/droite inversé</option><option value="2">Haut/bas inversé</option><option value="3">Les deux inversés</option></select>
+<p class="note" style="margin-top:0">Le toucher répond à côté de ton doigt ? « Régler le toucher » affiche 3 points à toucher : le boîtier trouve tout seul le bon sens. Le mode test affiche aussi le niveau du micro et un bouton pour le son.</p>
+<p class="ligne"><button onclick="cmd('calibrer')">Régler le toucher</button><button class="second" onclick="cmd('test')">Mode test sur l'écran</button><button class="second" onclick="cmd('fermer')">Fermer</button></p>
+<label>Sens du toucher</label><select id="sens_toucher" onchange="sauver(['sens_toucher'])"><option value="0">Normal</option><option value="1">Gauche/droite inversé</option><option value="2">Haut/bas inversé</option><option value="3">Les deux inversés</option><option value="4">Tourné d'un quart</option><option value="5">Tourné · gauche/droite inversé</option><option value="6">Tourné · haut/bas inversé</option><option value="7">Tourné · les deux inversés</option></select>
 </section>
 
 <section><h2>Wi-Fi</h2>

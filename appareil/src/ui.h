@@ -78,6 +78,11 @@ namespace ui {
   extern volatile float accordFreq;
   void radarSon(float angle, float force, int type);   // radar sonore : angle -90 (gauche) … +90 (droite), force 0..1, type 0 bruit 1 voix 2 choc 3 musique                 // fréquence entendue (Hz), 0 = rien
   void piece(int resultat = -1);
+  // réglage automatique du toucher : 3 points à toucher ; le boîtier calcule le bon sens (miroir, rotation)
+  int calibrageEtape();                         // point attendu (0..2), 3 = fini, -1 = pas en cours
+  void calibrageCible(int i, int &x, int &y);   // où est dessiné le point i
+  void calibrageSuivant();
+  void calibrageResultat(const String &texte);
   void gesteTuto(char g);                      // tutoriel des gestes : 'B' bouton BOOT, 'S' secousse (venus du boîtier)
   void chronoLancer();
   extern void (*surSon)(const char *);              // petits sons de l'interface (ouvrir, tic, gagné, bon, faux…), joués à part                               // démarre le chrono à zéro (lancé à la voix)                     // lance la pièce (0 pile, 1 face, -1 au hasard)

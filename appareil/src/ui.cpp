@@ -362,6 +362,13 @@ static const EtapeGeste ETAPES_GESTES[] = {
   {"Secoue-moi", "Secoue-moi doucement, comme une maraca.", "Wouah ! J'ai le tournis.", "Un peu plus fort, mais doucement quand même !", 'S'},
 };
 static const int NB_GESTES = sizeof(ETAPES_GESTES) / sizeof(ETAPES_GESTES[0]);
+// ------------------------------------------------------------------ réglage du toucher : trois points, le boîtier en déduit le bon sens
+static int calEtape = -1; static uint32_t calDepuis = 0; static String calTexte;
+static const int CAL_X[3] = {CENTRE, CENTRE + 128, CENTRE - 118}, CAL_Y[3] = {236, 296, 352};
+int ui::calibrageEtape() { VERROU; return carte && carteVisible && carte->type == "calibrage" ? calEtape : -1; }
+void ui::calibrageCible(int i, int &x, int &y) { i = constrain(i, 0, 2); x = CAL_X[i]; y = CAL_Y[i]; }
+void ui::calibrageSuivant() { VERROU; if (calEtape >= 0 && calEtape < 3) { calEtape++; calDepuis = millis(); if (ui::surSon) ui::surSon(calEtape == 3 ? "gagne" : "bon"); } }
+void ui::calibrageResultat(const String &t) { VERROU; calTexte = t; calDepuis = millis(); }
 static int tgEtape = 0;
 static uint32_t tgEtapeDebut = 0, tgReussi = 0, tgRate = 0, tgT0 = 0;
 static bool tgAppui = false, tgLong = false;
@@ -466,7 +473,7 @@ static const App APPS[] = {
   {"jeuxvideo", "Jeux vidéo", 0x6A5F, "Montre mes jeux vidéo"}, {"tele", "Télé", 0x4A69, "Qu'est-ce qu'il y a à la télé ce soir ?"}, {"colis", "Colis", 0xB3A6, "Où en sont mes colis ?"},
   {"journal", "Journal", 0xE30F, "Je veux écrire dans mon journal"}, {"ephemeride", "Ce jour-là", 0xCC27, "Il s'est passé quoi un jour comme aujourd'hui ?"}, {"corvees", "Corvées", 0x2C8B, "Qui fait quoi cette semaine ?"},
   {"cadeaux", "Cadeaux", 0xF8B2, "Montre mes idées de cadeaux"}, {"essence", "Essence", 0x8410, "Où est l'essence la moins chère ?"},
-  {"wifi_invite", "Wi-Fi", 0x435C, ""}, {"aide", "Aide", 0x5AEB, ""}, {"appareil", "Réglages", 0x52AA, ""},
+  {"wifi_invite", "Wi-Fi", 0x435C, ""}, {"aide", "Aide", 0x5AEB, ""}, {"calibrage", "Toucher", 0x2C5F, ""}, {"appareil", "Réglages", 0x52AA, ""},
 };
 static const int NB_APPS = sizeof(APPS) / sizeof(APPS[0]);
 static bool grille = false;
@@ -869,6 +876,7 @@ void ui::montrerCarte(Carte *c) {
   if (c->type == "sport") ui::sport();
   if (c->type == "reflexes") { rfEtat = 0; rfEssais = rfTotal = 0; }
   if (c->type == "piece") pcDebut = 0;
+  if (c->type == "calibrage") { calEtape = 0; calDepuis = millis(); calTexte = ""; }
   if (c->type == "gestes") { tgEtape = 0; tgEtapeDebut = millis(); tgReussi = tgRate = 0; tgAppui = tgLong = false; }
   if (c->type == "roue" && !rDebut) { rOptions = {"Oui", "Non", "Peut-être", "Demain"}; }
   if (c->type == "metronome") { metroMarche = false; metroNum = 0; }
@@ -1094,6 +1102,11 @@ static void tape(int x, int y) {
 
 void ui::toucher(int x, int y, bool presse, uint32_t t) {
   VERROU;
+  if (carte && carteVisible && carte->type == "calibrage") {   // les touchers sont lus par le boîtier lui-même (coordonnées brutes)
+    derniereAction = millis();
+    if (!presse && calEtape >= 3 && calTexte.length() && millis() - calDepuis > 1500) ui::fermerCarte();
+    return;
+  }
   if (carte && carteVisible && carte->type == "gestes" && carteY < HAUT_CARTE + 4) {
     derniereAction = millis();
     if (presse && !tgAppui) { tgAppui = true; tgLong = false; tgX0 = tgX = x; tgY0 = tgY = y; tgT0 = t; return; }
@@ -1879,6 +1892,7 @@ static void iconeApp(const char *id, int cx, int cy, float r) {
   else if (i == "defi") { g->fillTriangle(cx, cy - 16 * k, cx - 6 * k, cy - 2 * k, cx + 6 * k, cy - 2 * k, BLANC); C(0, 4, 8, true); }
   else if (i == "des") { Rr(-13, -13, 26, 26); C(-6, -6, 3, true); C(6, 6, 3, true); C(0, 0, 3, true); }
   else if (i == "wifi_invite") { for (int a = 0; a < 3; a++) arcRapide(cx, cy + 10 * k, (8 + a * 7) * k, (5 + a * 7) * k, 225, 315, BLANC); C(0, 10, 3, true); }
+  else if (i == "calibrage") { C(0, 0, 15); C(0, 0, 5, true); g->drawLine(cx - 20 * k, cy, cx - 12 * k, cy, BLANC); g->drawLine(cx + 12 * k, cy, cx + 20 * k, cy, BLANC); g->drawLine(cx, cy - 20 * k, cx, cy - 12 * k, BLANC); g->drawLine(cx, cy + 12 * k, cx, cy + 20 * k, BLANC); }
   else if (i == "aide") { C(0, 0, 17); if (k > 0.7f) texteCentre(F_FORT, "?", cx, cy + 8 * k, BLANC); else texteCentre(F_PETIT, "?", cx, cy + 5, BLANC); }
   else if (i == "metronome") { g->fillTriangle(cx - 14 * k, cy + 16 * k, cx + 14 * k, cy + 16 * k, cx, cy - 18 * k, BLANC); g->drawLine(cx, cy + 8 * k, cx + 10 * k, cy - 14 * k, APPS[0].c); g->fillCircle(cx + 6 * k, cy - 6 * k, 3 * k, APPS[0].c); }
   else if (i == "pomodoro") { g->fillCircle(cx, cy + 2 * k, 15 * k, BLANC); g->fillCircle(cx, cy + 2 * k, 11 * k, APPS[0].c); g->fillTriangle(cx - 6 * k, cy - 14 * k, cx + 6 * k, cy - 14 * k, cx, cy - 8 * k, 0x4F50); g->drawLine(cx, cy + 2 * k, cx, cy - 6 * k, BLANC); g->drawLine(cx, cy + 2 * k, cx + 6 * k, cy + 2 * k, BLANC); }
@@ -1984,7 +1998,7 @@ void ui::dessiner(uint32_t m) {
   }
   // fermeture automatique quand on ne s'en sert plus
   if (carte && carteVisible && !appui && act != A_PARLE && act != A_ECOUTE && act != A_REFLECHIT) {
-    bool garde = carte->type == "config" || carte->type == "test" || carte->type == "dessin" || carte->type == "minuteur" || carte->type == "lampe" || carte->type == "respiration" || (carte->type == "chrono" && chronoMarche) || carte->type == "tables" || carte->type == "blindtest" || carte->type == "pas" || carte->type == "bruit" || carte->type == "niveau" || carte->type == "reflexes" || carte->type == "calcul" || carte->type == "spotify" || carte->type == "metronome" || carte->type == "accordeur" || carte->type == "radar" || carte->type == "pomodoro" || carte->type == "snake" || carte->type == "piece" || carte->type == "roue" || carte->type == "gestes" || (carte->type == "sport" && sportEtape < (int)carte->pages.size());
+    bool garde = carte->type == "config" || carte->type == "test" || carte->type == "dessin" || carte->type == "minuteur" || carte->type == "lampe" || carte->type == "respiration" || (carte->type == "chrono" && chronoMarche) || carte->type == "tables" || carte->type == "blindtest" || carte->type == "pas" || carte->type == "bruit" || carte->type == "niveau" || carte->type == "reflexes" || carte->type == "calcul" || carte->type == "spotify" || carte->type == "metronome" || carte->type == "accordeur" || carte->type == "radar" || carte->type == "pomodoro" || carte->type == "snake" || carte->type == "piece" || carte->type == "roue" || carte->type == "gestes" || carte->type == "calibrage" || (carte->type == "sport" && sportEtape < (int)carte->pages.size());
     uint32_t delai = garde ? 0 : (carte->type == "heure" ? 25000 : 60000);
     if (delai && m - derniereAction > delai) carteVisible = false;
   }
@@ -2339,6 +2353,23 @@ void ui::dessiner(uint32_t m) {
       if (!pcDebut || t >= 1) texteCentre(F_SOUS, "Pile ou face", CENTRE, top + 36, accent);
     } else if (carte->type == "gestes") {
       dessinerGestes(top, m);
+    } else if (carte->type == "calibrage") {
+      texteCentre(F_SOUS, "Réglage du toucher", CENTRE, top + 38, accent);
+      const uint16_t VERT = 0x1DCA;
+      for (int i = 0; i < 3; i++) {
+        int x = CAL_X[i], y = CAL_Y[i] + (top - HAUT_CARTE);
+        if (i < calEtape) coche(x, y, 16, VERT);
+        else if (i == calEtape) {
+          float p = (m % 1000) / 1000.f;
+          g->drawCircle(x, y, (int)(16 + 22 * p), attenue(accent, 1 - p));
+          g->fillCircle(x, y, 12, accent); g->fillCircle(x, y, 4, BLANC);
+        } else g->drawCircle(x, y, 10, 0x4228);
+      }
+      if (calEtape < 3) texteCentre(F_TEXTE, String("Touche le point bleu · ") + (calEtape + 1) + "/3", CENTRE, top + 78, BLANC);
+      else {
+        int y = top + 74;
+        for (auto &l : couper(F_SOUS, calTexte.length() ? calTexte : String("Calcul…"), 330, 2)) { texteCentre(F_SOUS, l, CENTRE, y, VERT); y += 23; }
+      }
     } else if (carte->type == "roue") {
       int n = rOptions.size(); if (n < 2) { rOptions = {"Oui", "Non"}; n = 2; }
       uint32_t e = rDebut ? m - rDebut : 99999;
@@ -2596,7 +2627,7 @@ void ui::dessiner(uint32_t m) {
     }
     // astuces les premières fois
     uint32_t depuis = m - carteOuverteA;
-    if (nbCartesVues <= 3 && depuis < 5000 && carte->type != "config" && carte->type != "minuteur" && carte->type != "gestes")
+    if (nbCartesVues <= 3 && depuis < 5000 && carte->type != "config" && carte->type != "minuteur" && carte->type != "gestes" && carte->type != "calibrage")
       texteCentre(F_PETIT, "glisse vers le bas pour fermer", CENTRE, top + 31, attenue(GRIS, depuis < 4000 ? 1 : (5000 - depuis) / 1000.f));
     if (n > 1 && page == 0 && depuis < 6000 && nbCartesVues <= 4)
       texteCentre(F_PETIT, "glisse sur le côté »", CENTRE, 430, attenue(accent, 0.8f));

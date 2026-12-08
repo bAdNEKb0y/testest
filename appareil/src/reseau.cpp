@@ -102,7 +102,7 @@ static void routes() {
     if (!d["luminosite"].isNull()) R.luminosite = constrain(d["luminosite"].as<int>(), 10, 255);
     if (!d["volume"].isNull()) R.volume = constrain(d["volume"].as<int>(), 0, 100);
     if (!d["micro"].isNull()) R.micro = constrain(d["micro"].as<int>(), 12, 37);
-    if (!d["sens_toucher"].isNull()) R.sensToucher = constrain(d["sens_toucher"].as<int>(), 0, 3);
+    if (!d["sens_toucher"].isNull()) R.sensToucher = constrain(d["sens_toucher"].as<int>(), 0, 7);
     if (!d["veille"].isNull()) R.veille = constrain(d["veille"].as<int>(), 0, 120);
     if (!d["nuit"].isNull()) R.nuit = d["nuit"].as<bool>();
     if (!d["ndd"].isNull()) R.ndd = d["ndd"].as<bool>();

@@ -509,6 +509,33 @@ static void carteHeure() {
   ui::montrerCarte(c);
 }
 
+// sens du toucher : bit 4 = axes échangés (écran tourné d'un quart), bit 1 = gauche/droite inversé, bit 2 = haut/bas inversé
+static void transformerToucher(int16_t &x, int16_t &y, int sens) {
+  if (sens & 4) std::swap(x, y);
+  if (sens & 1) x = ECRAN - 1 - x;
+  if (sens & 2) y = ECRAN - 1 - y;
+}
+static int16_t calX[3], calY[3];
+// cherche, parmi les 8 sens possibles, celui qui met les 3 touchers le plus près des 3 points
+static void finirCalibrage() {
+  int meilleur = R.sensToucher; long erreurMin = -1;
+  for (int sens = 0; sens < 8; sens++) {
+    long e = 0;
+    for (int i = 0; i < 3; i++) {
+      int16_t x = calX[i], y = calY[i]; transformerToucher(x, y, sens);
+      int cx, cy; ui::calibrageCible(i, cx, cy);
+      e += (long)(x - cx) * (x - cx) + (long)(y - cy) * (y - cy);
+    }
+    if (erreurMin < 0 || e < erreurMin) { erreurMin = e; meilleur = sens; }
+  }
+  float ecart = sqrtf(erreurMin / 3.f);
+  bool change = meilleur != R.sensToucher;
+  R.sensToucher = meilleur; sauverReglages();
+  String t = ecart > 90 ? "Hmm, les points étaient loin. Je garde le meilleur réglage, tu peux recommencer."
+           : change ? "C'est réglé ! Le toucher suit maintenant ton doigt." : "Tout était déjà bien réglé !";
+  ui::calibrageResultat(t + " Touche pour fermer.");
+  ui::humeur(H_CONTENT, 2000);
+}
 static bool installationWifi() { return reseau::enConfiguration() && !reseau::connecte(); }
 static void carteConfig() {
   Carte *c = new Carte();
@@ -691,6 +718,7 @@ static void carteLocale(const String &quoi) {
     JsonDocument d; d["action"] = "spotify_commande"; d["c"] = "etat"; envoyer(d);
   }
   else if (quoi == "tuto" || quoi == "aide") carteTuto();
+  else if (quoi == "calibrage") carteOutil("calibrage");
   else if (quoi == "nouveautes") carteNouveautes();
   else if (quoi == "cadran") {   // cadran suivant, montré tout de suite en aperçu
     R.cadran = (R.cadran + 1) % 3; sauverReglages(); ui::cadran(R.cadran);
@@ -781,7 +809,8 @@ String executerCommande(const String &brute) {
   if (bas.startsWith("carte ")) { carteLocale(apres(6)); return "Carte affichée."; }
   if (bas == "fermer") { ui::fermerCarte(); return "Fermé."; }
   if (bas == "test" || bas == "mode test") { carteOutil("test"); return "Mode test affiché sur l'écran."; }
-  if (bas.startsWith("toucher ")) { R.sensToucher = constrain(apres(8).toInt(), 0, 3); sauverReglages(); return "Sens du toucher : " + String(R.sensToucher) + "."; }
+  if (bas == "calibrer" || bas == "regler le toucher" || bas == "régler le toucher") { allumerEcran(); carteOutil("calibrage"); return "Touche les 3 points bleus sur l'écran."; }
+  if (bas.startsWith("toucher ")) { R.sensToucher = constrain(apres(8).toInt(), 0, 7); sauverReglages(); return "Sens du toucher : " + String(R.sensToucher) + "."; }
   if (bas == "tais-toi" || bas == "stop" || bas == "silence") { cerveau::taire(); sonnerie = false; return "Chut."; }
   if (bas.startsWith("wifi ")) {
     String r = apres(5);
@@ -1143,16 +1172,24 @@ void loop() {
   if (tactileOk) presse = tactile.getPoint(tx, ty, 1) > 0;
   // valeur absurde (parasite sur le bus) : ignorée
   if (presse && (tx[0] < -20 || ty[0] < -20 || tx[0] > ECRAN + 20 || ty[0] > ECRAN + 20)) presse = false;
+  static int16_t brutX = 0, brutY = 0;
   if (presse) {
     tx[0] = constrain(tx[0], 0, ECRAN - 1); ty[0] = constrain(ty[0], 0, ECRAN - 1);
-    if (R.sensToucher & 1) tx[0] = ECRAN - 1 - tx[0];   // sens du toucher réglable (si l'écran et le toucher ne sont pas dans le même sens)
-    if (R.sensToucher & 2) ty[0] = ECRAN - 1 - ty[0];
+    brutX = tx[0]; brutY = ty[0];
+    transformerToucher(tx[0], ty[0], R.sensToucher);   // sens du toucher (miroir, rotation), réglable ou calibré
     doigtX = tx[0]; doigtY = ty[0]; trous = 0;
   } else if (appuiEnCours && ++trous <= 2) {
     // la puce tactile « perd » parfois le doigt une ou deux lectures : on le garde, sinon un glissé devient deux touchers
     presse = true; tx[0] = doigtX; ty[0] = doigtY;
   }
   if (ecoleActif) presse = false;   // mode école : le toucher ne fait rien
+  // réglage du toucher : on garde la position brute de chaque point touché
+  static bool calAppui = false;
+  int calE = ui::calibrageEtape();
+  if (calE >= 0 && calE < 3) {
+    if (presse && !appuiEnCours && !ecranEteint && !ui::enVeille()) { calX[calE] = brutX; calY[calE] = brutY; calAppui = true; }
+    if (!presse && calAppui && trous > 2) { calAppui = false; ui::calibrageSuivant(); if (ui::calibrageEtape() == 3) finirCalibrage(); }
+  } else calAppui = false;
   if (presse && !appuiEnCours) {
     appuiEnCours = true;
     // le premier toucher sur un écran éteint ou endormi sert juste à le réveiller
