@@ -41,6 +41,7 @@ struct Reglages {
 extern Reglages R;
 void chargerReglages();
 void sauverReglages();
+extern bool derniereSauvegardeOk;   // la dernière sauvegarde a été relue correctement
 void ajouterReseau(const String &ssid, const String &mdp);
 void oublierReseau(const String &ssid);
 void reinitialiserTout();

@@ -20,6 +20,7 @@
 #include "reseau.h"
 #include "ble.h"
 #include "http.h"
+#include "taches.h"
 #include <JPEGDEC.h>
 #include <Preferences.h>
 #include <esp_attr.h>
@@ -51,6 +52,7 @@ static void tacheEnvoi(void *) {
     bus->writePixelsRapide(fb, ECRAN * ECRAN);
     ecran->endWrite();
     xSemaphoreGive(envoiFini);
+    vTaskDelay(1);   // laisse respirer le cœur 0 (sinon le chien de garde redémarre tout)
   }
 }
 // commandes à l'écran : seulement quand aucune image n'est en train de partir
@@ -277,7 +279,7 @@ static int dessinPhoto(JPEGDRAW *d) {
   return 1;
 }
 static void tachePhotos(void *) {
-  static JPEGDEC jpeg;
+  JPEGDEC &jpeg = *new JPEGDEC();   // 18 Ko : dans la PSRAM, pas dans la mémoire interne
   DemandePhoto *dp;
   while (true) {
     if (xQueueReceive(filePhotos, &dp, portMAX_DELAY) != pdTRUE) continue;
@@ -319,6 +321,7 @@ static void chargerAlarmes(const String &json) {
 }
 static std::vector<Rappel> rappels;
 static SemaphoreHandle_t verrouRappels;
+static String alarmesASauver;   // protégé par verrouRappels
 static QueueHandle_t fileRappelsFaits;
 static time_t lireDate(const char *s) {  // AAAA-MM-JJTHH:MM:SS, heure de Paris
   struct tm tm = {};
@@ -421,7 +424,7 @@ static void tacheRappels(void *) {
           static String dernierJs;
           if (js != dernierJs) {  // gardées en mémoire : les alarmes sonnent même sans Wi-Fi
             dernierJs = js;
-            Preferences pr; pr.begin("alarmes", false); pr.putString("l", js); pr.end();
+            xSemaphoreTake(verrouRappels, portMAX_DELAY); alarmesASauver = js; xSemaphoreGive(verrouRappels);   // écrit par la boucle principale (cette tâche n'a pas le droit d'écrire en flash)
           }
         }
       }
@@ -493,7 +496,6 @@ static void carteAppareil() {
   if (reseau::connecte()) p.push_back(bloc(B_LIGNE, "", "Adresse", reseau::ip()));
   p.push_back(bloc(B_LIGNE, "", "Code", R.pin));
   if (batterie >= 0) p.push_back(bloc(B_LIGNE, "", "Batterie", String(batterie) + " %" + (enCharge ? " (charge)" : "")));
-  p.push_back(bloc(B_LIGNE, "", "Bluetooth", R.nom + (ble::connecte() ? " (connecté)" : "")));
   p.push_back(bloc(B_LIGNE, "", "Cerveau", R.serveur.length() && R.code.length() ? "branché" : "pas réglé"));
   p.push_back(bloc(B_LIGNE, "", "Version", NEXXUS_VERSION " · " __DATE__ " " __TIME__));
   p.push_back(bloc(B_LIGNE, "", "Démarrages", String(nbDemarrages) + (nbPlantages ? " · " + String(nbPlantages) + " imprévus (code " + String(dernierPlantage) + ")" : String(" · aucun imprévu"))));   // date de fabrication : on voit tout de suite si la mise à jour est passée
@@ -594,7 +596,7 @@ static void carteConfig() {
 void montrerCode() {
   Carte *c = new Carte();
   c->type = "code"; c->locale = true;
-  c->pages.push_back({bloc(B_SOUS, "Code du boîtier"), bloc(B_TITRE, R.pin), bloc(B_TEXTE, "Pour la page de réglages (identifiant : komi) et le Bluetooth.")});
+  c->pages.push_back({bloc(B_SOUS, "Code du boîtier"), bloc(B_TITRE, R.pin), bloc(B_TEXTE, "Pour la page de réglages (identifiant : komi).")});
   ui::montrerCarte(c);
   derniereActivite = millis();
 }
@@ -808,7 +810,10 @@ String etatAppareil() {
   d["version"] = NEXXUS_VERSION " (" __DATE__ " " __TIME__ ")";
   d["demarrages"] = nbDemarrages; d["imprevus"] = nbPlantages; d["dernier_imprevu"] = dernierPlantage;
   if (detailPlantage.length()) d["plantage"] = detailPlantage;
-  d["bluetooth"] = R.nom + (ble::connecte() ? " (connecté)" : "");
+  d["ram_interne"] = memoireInterne();     // mémoire interne libre (Wi-Fi, connexions sécurisées, écran)
+  d["ram_bloc"] = blocInterne();           // plus gros morceau d'un seul tenant
+  d["ram_min"] = (uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  d["sauvegarde"] = derniereSauvegardeOk;
   d["config"] = reseau::enConfiguration();
   d["serveur"] = R.serveur; d["code_regle"] = R.code.length() > 0;
   if (reseau::erreurWifi().length()) d["wifi_erreur"] = reseau::erreurWifi();
@@ -867,11 +872,23 @@ String executerCommande(const String &brute) {
     if (mdp.length() && mdp.length() < 8) return "Un mot de passe Wi-Fi fait au moins 8 caractères.";
     ajouterReseau(ssid, mdp);
     reseau::reconnecter();
-    return "Réseau « " + ssid + " » ajouté, je m'y connecte.";
+    return "Réseau « " + ssid + " » ajouté" + String(derniereSauvegardeOk ? " et enregistré" : " (ATTENTION : pas enregistré dans la mémoire)") + ", je m'y connecte.";
   }
   if (bas.startsWith("oublie wifi ")) { oublierReseau(apres(12)); reseau::reconnecter(); return "Réseau oublié."; }
-  if (bas.startsWith("serveur ")) { R.serveur = apres(8); sauverReglages(); return "Serveur réglé."; }
-  if (bas.startsWith("codeappareil ")) { R.code = apres(13); sauverReglages(); return "Code appareil réglé."; }
+  if (bas.startsWith("serveur ")) {
+    String u = apres(8); u.trim();
+    if (!u.startsWith("http")) return "Adresse invalide : elle doit commencer par https://";
+    R.serveur = u; sauverReglages();
+    return derniereSauvegardeOk ? "Serveur réglé et enregistré." : "ATTENTION : serveur réglé mais PAS enregistré dans la mémoire.";
+  }
+  if (bas.startsWith("codeappareil ")) {
+    String c = apres(13); c.trim();
+    R.code = c; sauverReglages();
+    return derniereSauvegardeOk ? "Code appareil réglé et enregistré." : "ATTENTION : code réglé mais PAS enregistré dans la mémoire.";
+  }
+  if (bas == "memoire" || bas == "mémoire")
+    return "Mémoire interne libre " + String(memoireInterne()) + " o (plus gros bloc " + String(blocInterne()) + " o, minimum vu " +
+           String((uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)) + " o), PSRAM libre " + String(ESP.getFreePsram()) + " o.";
   if (bas == "etat" || bas == "état") return etatAppareil();
   if (bas == "scan") {
     int n = WiFi.scanNetworks(false, false);
@@ -1013,6 +1030,7 @@ void setup() {
   }
 
   if (!ecran->begin()) Serial.println("[écran] échec");
+  if (!bus->preparerRapide()) Serial.println("[écran] tampons rapides impossibles");
   ecran->fillScreen(0);
   ecran->setBrightness(0);
   canevas = new Canevas(ECRAN, ECRAN, ecran);
@@ -1157,16 +1175,16 @@ void setup() {
 
   cerveau::demarrer();
   reseau::demarrer();
-  ble::demarrer(R.nom);
+  ble::demarrer(R.nom);   // (désactivé à la compilation : KOMI_BLE)
   xTaskCreatePinnedToCore(tacheSonnerie, "sonnerie", 4096, nullptr, 1, nullptr, 0);
   xTaskCreatePinnedToCore(tacheTest, "test", 4096, nullptr, 1, nullptr, 0);
-  xTaskCreatePinnedToCore(tacheMeteo, "meteo", 8192, nullptr, 1, nullptr, 0);
+  tachePsram(tacheMeteo, "meteo", 8192, nullptr, 1, 0);
   verrouRappels = xSemaphoreCreateMutex();
   { Preferences pr; pr.begin("alarmes", true); chargerAlarmes(pr.getString("l", "[]")); pr.end(); }
   fileRappelsFaits = xQueueCreate(4, sizeof(String *));
-  xTaskCreatePinnedToCore(tacheRappels, "rappels", 8192, nullptr, 1, nullptr, 0);
+  tachePsram(tacheRappels, "rappels", 8192, nullptr, 1, 0);
   filePhotos = xQueueCreate(2, sizeof(DemandePhoto *));
-  xTaskCreatePinnedToCore(tachePhotos, "photos", 8192, nullptr, 2, nullptr, 0);
+  tachePsram(tachePhotos, "photos", 8192, nullptr, 2, 0);
 
   // réveil : les yeux s'ouvrent
   ui::humeur(H_DORT);
@@ -1350,6 +1368,14 @@ void loop() {
       }
       accPrec = a;
     }
+  }
+  static uint32_t derniereAlarmeSauvee = 0;
+  if (m - derniereAlarmeSauvee > 2000) {   // alarmes reçues par la tâche des rappels : écrites ici, en flash
+    derniereAlarmeSauvee = m;
+    relaisRangement();
+    String js;
+    xSemaphoreTake(verrouRappels, portMAX_DELAY); js = alarmesASauver; alarmesASauver = ""; xSemaphoreGive(verrouRappels);
+    if (js.length()) { Preferences pr; pr.begin("alarmes", false); pr.putString("l", js); pr.end(); }
   }
   if (pmuOk && (m - derniereBatterie > 30000 || derniereBatterie == 0)) {
     derniereBatterie = m;

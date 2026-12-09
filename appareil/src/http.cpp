@@ -3,6 +3,7 @@
 #include <WiFi.h>
 #include <esp_http_client.h>
 #include <esp_crt_bundle.h>
+#include "taches.h"
 
 bool Tampon::ajouter(const uint8_t *p, size_t k) {
   if (n + k + 1 > cap) {
@@ -25,12 +26,46 @@ bool heureOk() { return time(nullptr) > 1700000000; }
 static void attendreHeure() {
   for (int i = 0; i < 40 && !heureOk() && WiFi.status() == WL_CONNECTED; i++) vTaskDelay(pdMS_TO_TICKS(200));
 }
+// Une connexion sécurisée demande ~40 Ko de mémoire INTERNE d'un seul tenant. S'il n'y en a pas, l'ouvrir quand
+// même fait planter le boîtier : on attend qu'une autre connexion se termine, puis on renonce proprement.
+#define MEMOIRE_TLS 36000
+static bool assezDeMemoire(int attenteMs) {
+  for (int t = 0; blocInterne() < MEMOIRE_TLS; t += 100) {
+    if (t >= attenteMs) {
+      erreurReseau = "mémoire du boîtier pleine (" + String(blocInterne() / 1024) + " Ko)";
+      Serial.printf("[réseau] connexion refusée : mémoire interne %u o, bloc %u o\n", (unsigned)memoireInterne(), (unsigned)blocInterne());
+      return false;
+    }
+    vTaskDelay(pdMS_TO_TICKS(100));
+  }
+  return true;
+}
+// les tâches de fond (météo, agenda, photos…) passent une par une : jamais deux connexions de fond à la fois
+static SemaphoreHandle_t verrouFond = nullptr;
+static portMUX_TYPE verrouCreation = portMUX_INITIALIZER_UNLOCKED;
+static int requeteSeule(const String &url, const char *methode, const char *typeContenu, const uint8_t *corps, size_t n,
+                        Tampon &sortie, int delaiMs, bool avecCode);
 
 int requete(const String &url, const char *methode, const char *typeContenu, const uint8_t *corps, size_t n, Tampon &sortie,
             int delaiMs, bool avecCode) {
+  if (!verrouFond) {
+    SemaphoreHandle_t v = xSemaphoreCreateMutex();
+    portENTER_CRITICAL(&verrouCreation);
+    if (!verrouFond) { verrouFond = v; v = nullptr; }
+    portEXIT_CRITICAL(&verrouCreation);
+    if (v) vSemaphoreDelete(v);
+  }
+  xSemaphoreTake(verrouFond, portMAX_DELAY);
+  int code = requeteSeule(url, methode, typeContenu, corps, n, sortie, delaiMs, avecCode);
+  xSemaphoreGive(verrouFond);
+  return code;
+}
+static int requeteSeule(const String &url, const char *methode, const char *typeContenu, const uint8_t *corps, size_t n,
+                        Tampon &sortie, int delaiMs, bool avecCode) {
   sortie.liberer();
   if (WiFi.status() != WL_CONNECTED) { erreurReseau = "pas de Wi-Fi"; return 0; }
   attendreHeure();
+  if (!assezDeMemoire(8000)) return 0;
   esp_http_client_config_t c = {};
   c.url = url.c_str();
   c.timeout_ms = delaiMs;
@@ -105,6 +140,7 @@ static int voieEssai(const String &url, const char *methode, const char *typeCon
                      Tampon &sortie, int delaiMs) {
   sortie.liberer();
   if (!voie) {
+    if (!assezDeMemoire(6000)) return 0;
     esp_http_client_config_t c = {};
     c.url = url.c_str();
     c.timeout_ms = delaiMs;
@@ -155,4 +191,12 @@ int relaisRapide(const char *action, const char *methode, const char *typeConten
     code = voieEssai(url, methode, typeContenu, corps, n, sortie, delaiMs);
   xSemaphoreGive(voieVerrou);
   return code;
+}
+
+// une conversation finie laisse la connexion au relais ouverte (~40 Ko de mémoire interne) : on la ferme après 5 s de calme
+void relaisRangement() {
+  if (!voieVerrou || !voie) return;
+  if (xSemaphoreTake(voieVerrou, 0) != pdTRUE) return;
+  if (voie && millis() - voieDernier > 5000) voieFermer();
+  xSemaphoreGive(voieVerrou);
 }

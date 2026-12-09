@@ -22,3 +22,4 @@ int relaisRapide(const char *action, const char *methode, const char *typeConten
                  int delaiMs, const String &suite = "");
 int requete(const String &url, const char *methode, const char *typeContenu, const uint8_t *corps, size_t n, Tampon &sortie,
             int delaiMs, bool avecCode);
+void relaisRangement();   // ferme la connexion rapide au relais si elle ne sert plus (à appeler souvent)

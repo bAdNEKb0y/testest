@@ -37,6 +37,7 @@ jobs:
           cp appareil/.pio/build/nexxus/firmware.bin out/komi-maj.bin 2>/dev/null || true
           cp appareil/.pio/build/nexxus/komi-complet.bin out/ 2>/dev/null || true
           cp appareil/.pio/build/nexxus/firmware.elf out/komi.elf 2>/dev/null || true
+          grep -E 'SPIRAM|MBEDTLS_.*MEM|BT_ENABLED|WIFI_.*BUFFER|FREERTOS_TASK_CREATE' $(find ~/.platformio/packages -path '*esp32s3*' -name sdkconfig | head -1) > out/sdkconfig.txt 2>/dev/null || true
           echo "${{ github.sha }} ${{ job.status }}" > out/STATUS
           cd out && git init -q && git checkout -q -b firmware && git add -A
           git -c user.name=ci -c user.email=ci@nexxus.pm commit -qm "build ${{ github.sha }} ${{ job.status }}"

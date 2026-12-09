@@ -700,21 +700,26 @@ GFX_INLINE void Arduino_ESP32QSPI::POLL_END()
 #endif // #if defined(ESP32) && (CONFIG_IDF_TARGET_ESP32 || CONFIG_IDF_TARGET_ESP32S2 || CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C2 || CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32C6 || CONFIG_IDF_TARGET_ESP32H2 || CONFIG_IDF_TARGET_ESP32P4 || CONFIG_IDF_TARGET_ESP32C5)
 
 // ------------------------------------------------------------------ Nexxus : envoi rapide d'une image entière
-// Gros paquets DMA (8192 pixels) et double tampon : on prépare le paquet suivant pendant que le précédent part.
-#define NEXXUS_PAQUET 8192
+// Paquets DMA (4096 pixels) et double tampon : on prépare le paquet suivant pendant que le précédent part.
+// Les deux tampons doivent être en mémoire interne (DMA) : on les réserve dès le démarrage (preparerRapide),
+// avant le Wi-Fi, sinon la mémoire interne peut être déjà prise et l'écran passe en envoi lent.
+#define NEXXUS_PAQUET 4096
+static uint32_t *nxTampons[2] = {nullptr, nullptr};
+bool Arduino_ESP32QSPI::preparerRapide()
+{
+  for (int i = 0; i < 2; i++)
+    if (!nxTampons[i])
+      nxTampons[i] = (uint32_t *)heap_caps_aligned_alloc(16, NEXXUS_PAQUET * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+  return nxTampons[0] && nxTampons[1];
+}
 void Arduino_ESP32QSPI::writePixelsRapide(uint16_t *data, uint32_t len)
 {
-  static uint32_t *tampons[2] = {nullptr, nullptr};
+  uint32_t **tampons = nxTampons;
   static spi_transaction_ext_t t[2];
-  if (!tampons[0])
+  if (!preparerRapide())
   {
-    for (int i = 0; i < 2; i++)
-      tampons[i] = (uint32_t *)heap_caps_aligned_alloc(16, NEXXUS_PAQUET * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-    if (!tampons[0] || !tampons[1])
-    {
-      writePixels(data, len);
-      return;
-    }
+    writePixels(data, len);
+    return;
   }
   CS_LOW();
   bool premier = true;

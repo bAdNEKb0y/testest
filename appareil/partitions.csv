@@ -1,0 +1,9 @@
+# Komi : comme default_16MB, mais les réglages (nvs) sont à la FIN de la flash.
+# Ainsi, installer komi-complet.bin (qui couvre le début de la flash) n'efface plus le Wi-Fi ni le code appareil.
+# Name,   Type, SubType, Offset,   Size
+otadata,  data, ota,     0xe000,   0x2000
+app0,     app,  ota_0,   0x10000,  0x640000
+app1,     app,  ota_1,   0x650000, 0x640000
+spiffs,   data, spiffs,  0xc90000, 0x350000
+nvs,      data, nvs,     0xfe0000, 0x10000
+coredump, data, coredump,0xff0000, 0x10000

@@ -1,3 +1,4 @@
+#include "taches.h"
 #include "son.h"
 #include "config.h"
 #include "ui.h"
@@ -125,7 +126,7 @@ bool audio::radio(const String &url) {
       if (m.e != Audio::evt_streamtitle || !m.msg) return;
       portENTER_CRITICAL(&verrouTitre); strlcpy(titreFlux, m.msg, sizeof titreFlux); portEXIT_CRITICAL(&verrouTitre);
     };
-    xTaskCreatePinnedToCore(tacheRadio, "radio", 8192, nullptr, 4, nullptr, 0);
+    tachePsram(tacheRadio, "radio", 8192, nullptr, 4, 0);
   }
   if (radioOn) lecteur->stopSong();
   portENTER_CRITICAL(&verrouTitre); titreFlux[0] = 0; portEXIT_CRITICAL(&verrouTitre);

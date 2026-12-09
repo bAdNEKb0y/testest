@@ -137,6 +137,7 @@ async function etat() {
   const e = JSON.parse(r);
   const lignes = [['Version', e.version], ['Wi-Fi', e.connecte ? e.wifi + ' ✓' : (e.wifi || '—') + (e.wifi_erreur ? ' · ' + e.wifi_erreur : '')], ['Adresse', e.connecte ? e.ip : '— (pas encore sur ta box)'], ['Cerveau', e.cerveau], ['Démarrages', (e.demarrages ?? '?') + (e.imprevus ? ' · ' + e.imprevus + ' imprévus (code ' + e.dernier_imprevu + ')' : '')]];
   if (e.plantage) lignes.push(['Dernier plantage', e.plantage]);
+  if (e.ram_interne !== undefined) lignes.push(['Mémoire interne', Math.round(e.ram_interne / 1024) + ' Ko libres (bloc ' + Math.round(e.ram_bloc / 1024) + ' Ko, minimum ' + Math.round(e.ram_min / 1024) + ' Ko)']);
   $('infos').innerHTML = '';
   for (const [k, v] of lignes) { const b = document.createElement('b'); b.textContent = k; const s = document.createElement('span'); s.textContent = v ?? '—'; $('infos').append(b, s); }
   if (e.serveur) $('serveur').value = e.serveur;
@@ -213,10 +214,12 @@ $('envoyerRelais').onclick = async () => {
   if (!/^https?:\/\//.test(s)) return message('msgRelais', 'L\'adresse doit commencer par https://', 'err');
   if (c.length < 12) return message('msgRelais', 'Le code appareil doit faire au moins 12 caractères (le même que CODE_APPAREIL sur Vercel).', 'err');
   try {
-    await commande('serveur ' + s);
-    await commande('codeappareil ' + c);
+    const r1 = await commande('serveur ' + s);
+    const r2 = await commande('codeappareil ' + c);
     const e = await etat();
-    message('msgRelais', '✓ Enregistré. Cerveau : ' + (e.cerveau || '—') + '. Mets exactement le même code dans CODE_APPAREIL sur Vercel.', 'ok');
+    if (/ATTENTION|invalide/.test(r1 + r2) || e.sauvegarde === false)
+      return message('msgRelais', '✗ Le boîtier n\'a pas pu l\'enregistrer : ' + r1 + ' ' + r2 + ' Copie le journal et envoie-le.', 'err');
+    message('msgRelais', '✓ Enregistré dans le boîtier (il le garde même débranché). Cerveau : ' + (e.cerveau || '—') + '. Mets exactement le même code dans CODE_APPAREIL sur Vercel.', 'ok');
   } catch (e) { message('msgRelais', 'Erreur : ' + e.message, 'err'); }
 };
 $('copier').onclick = () => navigator.clipboard.writeText(journal.join('\n')).then(() => { $('copier').textContent = 'Copié ✓'; setTimeout(() => $('copier').textContent = 'Copier le journal', 1500); });

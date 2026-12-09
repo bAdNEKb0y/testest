@@ -60,9 +60,10 @@ void chargerReglages() {
   }
 }
 
+bool derniereSauvegardeOk = true;
 void sauverReglages() {
   std::lock_guard<std::recursive_mutex> _v(verrouReglages);
-  P.begin("nexxus", false);
+  if (!P.begin("nexxus", false)) { derniereSauvegardeOk = false; Serial.println("[réglages] mémoire inaccessible"); return; }
   P.putString("nom", R.nom);
   P.putString("prenom", R.prenom);
   P.putString("ville", R.ville);
@@ -101,7 +102,11 @@ void sauverReglages() {
     P.putString(("s" + String(i)).c_str(), R.reseaux[i].ssid);
     P.putString(("p" + String(i)).c_str(), R.reseaux[i].mdp);
   }
+  // relecture : on vérifie que l'essentiel est vraiment écrit
+  derniereSauvegardeOk = P.getString("serveur", "\x01") == R.serveur && P.getString("code", "\x01") == R.code &&
+                         P.getInt("nres", -1) == (int)R.reseaux.size();
   P.end();
+  if (!derniereSauvegardeOk) Serial.println("[réglages] ATTENTION : l'écriture n'a pas été relue correctement");
 }
 
 void ajouterReseau(const String &ssid, const String &mdp) {
