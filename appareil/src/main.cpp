@@ -711,6 +711,7 @@ static void carteTuto() {
 }
 // après une mise à jour : ce qui a changé (une seule fois)
 static const char *NOUVEAUTES[] = {
+  "Il te laisse le temps de parler",
   "Mains libres : dis « Komi… »",
   "Voix plus fluide",
   "Les deux boutons ensemble : j'annule",

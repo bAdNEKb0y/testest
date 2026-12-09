@@ -322,6 +322,7 @@ uint8_t *audio::ecouter(size_t &taille, volatile bool *stop, uint32_t maxMs) {
   bool parle = false;
   const float gainLogiciel = 2.0f;
   int ratees = 0;
+  int pauses = 0;
   while (n + 320 <= maxEch) {
     if (stop && *stop) break;
     size_t lu = i2s.readBytes((char *)brut, sizeof brut);
@@ -349,10 +350,13 @@ uint8_t *audio::ecouter(size_t &taille, volatile bool *stop, uint32_t maxMs) {
     if (!parle) {
       voix = rms > seuil ? voix + 1 : 0;
       if (voix >= 3) { parle = true; debutVoix = std::max(0, (int)trames - 18); silence = 0; }
-      if (trames > 50 * 6) break;  // 6 s sans rien entendre
+      if (trames > 50 * 8) break;  // 8 s sans rien entendre
     } else {
-      silence = rms < seuil * 0.75f ? silence + 1 : 0;
-      if (silence >= 32) break;  // 0,64 s de silence : c'est fini (plus court = il répond plus vite)
+      // Patient : il attend 1,2 s de silence avant de considérer que tu as fini. Si tu as déjà hésité
+      // (pauses en cours de phrase), il t'accorde un peu plus, jusqu'à 2 s. Toucher l'écran envoie tout de suite.
+      if (rms < seuil * 0.75f) silence++;
+      else { if (silence >= 15) pauses++; silence = 0; }
+      if (silence >= std::min(100, 60 + 15 * pauses)) break;
     }
   }
   xSemaphoreGiveRecursive(verrouI2S);
@@ -412,7 +416,7 @@ static void enteteWav(uint8_t *wav, size_t n) {
 uint8_t *audio::guetter(size_t &taille, uint32_t attenteMs, float sensibilite, volatile bool *stop) {
   taille = 0;
   const int TR = 320, AVANT = 20;              // trames de 20 ms ; 0,4 s gardées avant la voix
-  const size_t maxEch = TAUX * 5;
+  const size_t maxEch = TAUX * 8;
   static int16_t *anneau = nullptr;            // les 0,4 dernières secondes (PSRAM)
   static float bruit = 300;                    // niveau du silence de la pièce
   static int16_t brut[TR * 2];
@@ -464,7 +468,7 @@ uint8_t *audio::guetter(size_t &taille, uint32_t attenteMs, float sensibilite, v
     } else {
       n += TR;
       if (rms > seuil * 0.6f) { silence = 0; trameVoix++; } else silence++;
-      if (silence >= 30 || n + TR > maxEch) break;
+      if (silence >= 55 || n + TR > maxEch) break;   // 1,1 s de silence : la phrase est finie
     }
   }
   if (!parle) return nullptr;

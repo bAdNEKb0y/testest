@@ -357,7 +357,7 @@ static void ecouterPuisReflechir(uint32_t gen) {
   etat = "écoute";
   audio::bip(1046, 60, 0.18f);
   size_t taille = 0;
-  uint8_t *wav = audio::ecouter(taille, &finEcoute, 12000);
+  uint8_t *wav = audio::ecouter(taille, &finEcoute, 25000);
   enEcoute = false;
   if (gen != generation) { free(wav); return; }
   if (!wav) {
