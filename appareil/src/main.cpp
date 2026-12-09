@@ -711,11 +711,11 @@ static void carteTuto() {
 }
 // après une mise à jour : ce qui a changé (une seule fois)
 static const char *NOUVEAUTES[] = {
-  "Tuto des gestes à l'écran",
-  "Wi-Fi d'installation sans mot de passe",
-  "Toucher plus fiable",
-  "Fini la veille toute seule",
-  "QR codes réparés",
+  "Les deux boutons ensemble : j'annule",
+  "Haut-parleur toujours prêt",
+  "Réponses plus rapides",
+  "Plus de « mémoire pleine »",
+  "Navigation plus fluide",
 };
 static void carteNouveautes() {
   Carte *c = new Carte();
@@ -933,6 +933,7 @@ String executerCommande(const String &brute) {
     return derniereSauvegardeOk ? "Code appareil réglé et enregistré." : "ATTENTION : code réglé mais PAS enregistré dans la mémoire.";
   }
   if (bas == "testserveur" || bas == "test serveur") return lancerTestServeur();
+  if (bas == "son" || bas == "test son") { allumerEcran(); ui::sousTitre("Test du haut-parleur…", 1500); return "Volume " + String(R.volume) + ", " + audio::diagnostic(); }
   if (bas == "memoire" || bas == "mémoire")
     return "Mémoire interne libre " + String(memoireInterne()) + " o (plus gros bloc " + String(blocInterne()) + " o, minimum vu " +
            String((uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)) + " o), PSRAM libre " + String(ESP.getFreePsram()) + " o.";
@@ -956,6 +957,15 @@ String executerCommande(const String &brute) {
 }
 
 // ------------------------------------------------------------------ démarrage
+// les deux boutons du côté appuyés ensemble : on arrête tout ce qui était demandé (écoute, réponse, voix, radio, alarme)
+static void annulerTout() {
+  allumerEcran();
+  cerveau::taire();
+  audio::radioStop();
+  sonnerie = false;
+  ui::humeur(H_NEUTRE, 0);
+  ui::sousTitre("Annulé.", 1800);
+}
 static void allumerEcran() {
   if (ecoleActif) return;
   if (ecranEteint) { doitAllumer = true; ecranEteint = false; }
@@ -1361,11 +1371,15 @@ void loop() {
 
   etapeBoucle = 3;
   // --- bouton BOOT : clic = parler, double-clic = changer de personnalité, appui long (1,5 s) = mes infos
+  //     BOOT + PWR ensemble (à moins de 0,8 s d'écart) = j'annule la demande en cours
   static bool bootLongFait = false;
   static uint32_t clicEnAttente = 0;
+  static uint32_t appuiBoot = 0, appuiPwr = 0;
   bool boot = digitalRead(BOUTON_BOOT) == LOW;
   if (boot && !bootAvant) {
-    if (ecoleActif) { dernierBoot = m; bootLongFait = false; clicEnAttente = 0; }
+    appuiBoot = m;
+    if (appuiPwr && m - appuiPwr < 800) { appuiPwr = 0; appuiBoot = 0; dernierBoot = m; bootLongFait = true; clicEnAttente = 0; annulerTout(); }
+    else if (ecoleActif) { dernierBoot = m; bootLongFait = false; clicEnAttente = 0; }
     else if (ui::carteEst("gestes")) { dernierBoot = m; bootLongFait = true; clicEnAttente = 0; allumerEcran(); ui::gesteTuto('B'); }
     else if (clicEnAttente && m - clicEnAttente < 380) { clicEnAttente = 0; bootLongFait = true; allumerEcran(); personnaliteSuivante(); }
     else { dernierBoot = m; bootLongFait = false; }
@@ -1396,7 +1410,11 @@ void loop() {
     if (pmu.isPekeyShortPressIrq() && m - debutBoucle > 5000) {
       // le bouton PWR fait comme BOOT : un appui = je t'écoute (on ne se trompe plus de bouton)
       allumerEcran();
-      if (ui::carteEst("gestes")) ui::gesteTuto('B');
+      appuiPwr = m;
+      if (!ecoleActif && (boot || (appuiBoot && m - appuiBoot < 800))) {   // les deux boutons ensemble : on annule
+        appuiPwr = 0; appuiBoot = 0; bootLongFait = true; clicEnAttente = 0; annulerTout();
+      }
+      else if (ui::carteEst("gestes")) ui::gesteTuto('B');
       else if (sonnerie) { sonnerie = false; cerveau::taire(); }
       else cerveau::parler();
     }

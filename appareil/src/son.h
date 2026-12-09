@@ -4,6 +4,7 @@
 
 namespace audio {
   bool demarrer();
+  String diagnostic();         // état de l'ampli et du codec + 1 s de son d'essai
   void volume(int v);          // 0..100
   void gainMicro(int db);      // 18..37
   // Joue du son 16 kHz mono ; s'arrête si *stop devient vrai. Met à jour le niveau pour la bouche.

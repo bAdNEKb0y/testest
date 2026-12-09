@@ -136,7 +136,7 @@ bool audio::radio(const String &url) {
   digitalWrite(PIN_AMPLI, HIGH);
   bool ok = lecteur->connecttohost(url.c_str());
   radioOn = ok;
-  if (!ok) { digitalWrite(PIN_AMPLI, LOW); demarrerI2S(); }
+  if (!ok) demarrerI2S();
   xSemaphoreGiveRecursive(verrouI2S);
   return ok;
 }
@@ -145,8 +145,7 @@ void audio::radioStop() {
   xSemaphoreTakeRecursive(verrouI2S, portMAX_DELAY);
   radioOn = false;
   lecteur->stopSong();
-  digitalWrite(PIN_AMPLI, LOW);
-  demarrerI2S();  // nos micros et notre voix reprennent les broches
+  demarrerI2S();  // nos micros et notre voix reprennent les broches (l'ampli reste allumé)
   xSemaphoreGiveRecursive(verrouI2S);
 }
 bool audio::radioActive() { return radioOn; }
@@ -207,8 +206,11 @@ float audio::niveauRadio() { return radioOn && lecteur && lecteur->isRunning() ?
 
 bool audio::demarrer() {
   verrouI2S = xSemaphoreCreateRecursiveMutex();
+  // Comme l'exemple officiel Waveshare (08_ES8311) : l'ampli NS4150B (GPIO46, actif à l'état haut) est allumé
+  // dès le départ et le reste. Avant, il n'était allumé qu'au moment de jouer, 8 ms avant le son : trop court
+  // pour qu'il démarre, et coupé pendant l'écoute → le début (ou tout) du son pouvait être perdu.
   pinMode(PIN_AMPLI, OUTPUT);
-  digitalWrite(PIN_AMPLI, LOW);
+  digitalWrite(PIN_AMPLI, HIGH);
   if (!demarrerI2S()) {
     Serial.println("[son] I2S : échec");
     return false;
@@ -225,6 +227,7 @@ bool audio::demarrer() {
     es8311_sample_frequency_config(es8311, horloge.mclk_frequency, TAUX);
     es8311_microphone_config(es8311, false);
     es8311_voice_volume_set(es8311, 70, nullptr);
+    es8311_voice_mute(es8311, false);
   }
   bool micOk = init7210();
   Serial.printf("[son] haut-parleur %s, micros %s\n", ok ? "ok" : "ABSENT", micOk ? "ok" : "ABSENTS");
@@ -243,9 +246,8 @@ void audio::gainMicro(int db) {
 // ------------------------------------------------------------------ lecture
 static uint32_t ampliCoupeA = 0;
 static void ampli(bool on) {
-  if (on) {
-    if (!digitalRead(PIN_AMPLI)) { digitalWrite(PIN_AMPLI, HIGH); delay(8); }
-  } else digitalWrite(PIN_AMPLI, LOW);
+  // l'ampli reste allumé en permanence (voir audio::demarrer) ; on le remet seulement à l'état haut au cas où
+  if (on) digitalWrite(PIN_AMPLI, HIGH);
 }
 
 void audio::jouer(const int16_t *pcm, size_t n, volatile bool *stop) {
@@ -303,7 +305,7 @@ uint8_t *audio::ecouter(size_t &taille, volatile bool *stop, uint32_t maxMs) {
   int16_t *ech = (int16_t *)(wav + 44);
   radioStop();
   xSemaphoreTakeRecursive(verrouI2S, portMAX_DELAY);
-  ampli(false);
+  // (l'ampli reste allumé pendant l'écoute : rien ne joue, donc rien n'est capté)
   static int16_t brut[320 * 2];
   // vide ce qui traîne dans le tampon
   for (int i = 0; i < 4; i++) i2s.readBytes((char *)brut, sizeof brut);
@@ -362,4 +364,30 @@ uint8_t *audio::ecouter(size_t &taille, volatile bool *stop, uint32_t maxMs) {
   memcpy(wav + 36, "data", 4); mot32(40, octets);
   taille = 44 + octets;
   return wav;
+}
+
+// ------------------------------------------------------------------ diagnostic du haut-parleur (commande « son »)
+static int lire8311(uint8_t reg) {
+  Wire.beginTransmission(ES8311_ADRESSE);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) return -1;
+  if (Wire.requestFrom((int)ES8311_ADRESSE, 1) != 1) return -1;
+  return Wire.read();
+}
+String audio::diagnostic() {
+  String r = "ampli GPIO46=" + String(digitalRead(PIN_AMPLI)) + ", codec " + String(es8311 ? "ok" : "ABSENT") + ", registres ES8311 :";
+  static const uint8_t regs[] = {0x00, 0x01, 0x02, 0x09, 0x0A, 0x0D, 0x0E, 0x12, 0x13, 0x14, 0x31, 0x32, 0x37};
+  for (uint8_t g : regs) { int v = lire8311(g); char b[16]; snprintf(b, sizeof b, " %02X=%s", g, v < 0 ? "??" : String(v, HEX).c_str()); r += b; }
+  // son d'essai : 1 seconde, assez fort
+  int n = TAUX;
+  int16_t *b = (int16_t *)malloc(n * 2);
+  if (b) {
+    for (int i = 0; i < n; i++) {
+      float env = std::min(1.f, std::min(i / 400.f, (n - i) / 400.f));
+      b[i] = sinf(2 * PI * 660 * i / TAUX) * 32767 * 0.45f * env;
+    }
+    jouer(b, n);
+    free(b);
+  }
+  return r;
 }
