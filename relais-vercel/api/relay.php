@@ -22,7 +22,7 @@ $AZURE_KEY      = 'COLLE_TA_CLE_AZURE_ICI';        // Azure → ressource "Speec
 $AZURE_REGION   = 'francecentral';
 $GROQ_KEY       = '';                              // facultatif : console.groq.com → API Keys (gratuit, sans carte) = écoute plus précise
 $GROQ_CERVEAU_KEY = '';                            // facultatif : clé Groq pour le cerveau de secours (sinon GROQ_KEY)
-$MODELE_GROQ    = 'openai/gpt-oss-120b';           // cerveau de secours chez Groq, quand Claude n'est pas disponible
+$MODELE_GROQ    = 'openai/gpt-oss-20b';            // cerveau de secours chez Groq (petit modèle rapide, offre gratuite), quand Claude n'est pas disponible
 $VOIX           = 'fr-FR-RemyMultilingualNeural';  // ou fr-FR-HenriNeural, fr-FR-DeniseNeural, fr-FR-VivienneMultilingualNeural
 $NOM            = 'Komi';
 $TON_PRENOM     = 'Hector';
@@ -2454,7 +2454,7 @@ function groq_requete($system, $messages, $avecOutils = true) {
     $msgs = array_slice($msgs, -8);
     while ($msgs && $msgs[0]['role'] !== 'user') array_shift($msgs);
     array_unshift($msgs, ['role' => 'system', 'content' => groq_systeme($system)]);
-    $corps = ['model' => $GLOBALS['MODELE_GROQ'], 'messages' => $msgs, 'max_tokens' => 900, 'temperature' => 0.6];
+    $corps = ['model' => $GLOBALS['MODELE_GROQ'], 'messages' => $msgs, 'max_tokens' => 600, 'temperature' => 0.6];
     if (str_contains($GLOBALS['MODELE_GROQ'], 'gpt-oss')) $corps['reasoning_effort'] = 'low';
     if ($avecOutils) {
         $outils = [];
@@ -2469,7 +2469,7 @@ function groq_requete($system, $messages, $avecOutils = true) {
 function groq_cerveau($system, $messages) {
     $cle = groq_cle();
     if ($cle === '') return null;
-    foreach ([true, true, false] as $i => $avecOutils) {   // 2 essais avec outils, puis sans si le modèle se trompe dans l'appel
+    foreach ([true, false] as $i => $avecOutils) {   // un essai avec outils, puis sans si le modèle se trompe dans l'appel (on économise l'offre gratuite)
         $corps = groq_requete($system, $messages, $avecOutils);
         [$code, $b] = http(GROQ_URL . '/openai/v1/chat/completions', ['content-type: application/json', 'authorization: Bearer ' . $cle],
             json_encode($corps, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 45);
