@@ -250,10 +250,13 @@ static void ampli(bool on) {
   if (on) digitalWrite(PIN_AMPLI, HIGH);
 }
 
+static volatile bool sonEnCours = false;
+static volatile uint32_t finDernierSon = 0;
 void audio::jouer(const int16_t *pcm, size_t n, volatile bool *stop) {
   if (!pcm || !n) return;
   radioStop();
   xSemaphoreTakeRecursive(verrouI2S, portMAX_DELAY);
+  sonEnCours = true;
   ampli(true);
   static int16_t st[512];
   size_t i = 0;
@@ -273,6 +276,8 @@ void audio::jouer(const int16_t *pcm, size_t n, volatile bool *stop) {
   memset(st, 0, sizeof st);
   i2s.write((uint8_t *)st, sizeof st);  // vide la fin pour éviter un clac
   ui::niveau(0);
+  finDernierSon = millis();
+  sonEnCours = false;
   xSemaphoreGiveRecursive(verrouI2S);
 }
 
@@ -390,4 +395,81 @@ String audio::diagnostic() {
     free(b);
   }
   return r;
+}
+
+// ------------------------------------------------------------------ mains libres : guetter une phrase
+// Écoute en continu par petits morceaux de 20 ms (le haut-parleur peut passer entre deux). Dès que quelqu'un parle,
+// enregistre la phrase avec 0,4 s d'avant (pour ne pas couper « Komi »), jusqu'à 0,6 s de silence ou 5 s.
+// Le niveau du silence de la pièce est appris en continu ; « sensibilite » > 1 rend l'éveil plus difficile.
+static void enteteWav(uint8_t *wav, size_t n) {
+  uint32_t octets = n * 2;
+  auto mot32 = [&](int pos, uint32_t v) { memcpy(wav + pos, &v, 4); };
+  auto mot16 = [&](int pos, uint16_t v) { memcpy(wav + pos, &v, 2); };
+  memcpy(wav, "RIFF", 4); mot32(4, 36 + octets); memcpy(wav + 8, "WAVEfmt ", 8);
+  mot32(16, 16); mot16(20, 1); mot16(22, 1); mot32(24, TAUX); mot32(28, TAUX * 2); mot16(32, 2); mot16(34, 16);
+  memcpy(wav + 36, "data", 4); mot32(40, octets);
+}
+uint8_t *audio::guetter(size_t &taille, uint32_t attenteMs, float sensibilite, volatile bool *stop) {
+  taille = 0;
+  const int TR = 320, AVANT = 20;              // trames de 20 ms ; 0,4 s gardées avant la voix
+  const size_t maxEch = TAUX * 5;
+  static int16_t *anneau = nullptr;            // les 0,4 dernières secondes (PSRAM)
+  static float bruit = 300;                    // niveau du silence de la pièce
+  static int16_t brut[TR * 2];
+  if (!anneau) anneau = (int16_t *)ps_malloc(AVANT * TR * 2);
+  if (!anneau) return nullptr;
+  uint8_t *wav = nullptr;
+  int16_t *ech = nullptr;
+  size_t n = 0;
+  int pos = 0, rempli = 0, voix = 0, silence = 0, trameVoix = 0;
+  bool parle = false;
+  uint32_t t0 = millis();
+  while (true) {
+    if ((stop && *stop) || radioOn) break;
+    if (!parle && millis() - t0 > attenteMs) break;
+    // un son vient d'être joué (bip, voix) : ce qu'on capte, c'est lui → on recommence à zéro
+    if (sonEnCours || millis() - finDernierSon < 400) {
+      if (parle) { free(wav); wav = nullptr; parle = false; }
+      rempli = 0; voix = 0; n = 0; trameVoix = 0;
+      vTaskDelay(pdMS_TO_TICKS(40));
+      continue;
+    }
+    xSemaphoreTakeRecursive(verrouI2S, portMAX_DELAY);
+    size_t lu = i2s.readBytes((char *)brut, sizeof brut);
+    xSemaphoreGiveRecursive(verrouI2S);
+    if (lu < sizeof brut) { vTaskDelay(1); continue; }
+    int16_t *dest = parle ? ech + n : anneau + pos * TR;
+    double e = 0;
+    for (int j = 0; j < TR; j++) {
+      int32_t s = (int32_t)brut[2 * j] + brut[2 * j + 1];   // les deux micros ensemble
+      s = constrain(s, -32767, 32767);
+      dest[j] = s;
+      e += (double)s * s;
+    }
+    float rms = sqrt(e / TR);
+    float seuil = std::max(bruit * 3.2f, 520.f) * sensibilite;
+    if (!parle) {
+      if (rms < bruit * 2.2f || bruit < 120) bruit = bruit * 0.97f + rms * 0.03f;
+      bruit = constrain(bruit, 60.f, 6000.f);
+      pos = (pos + 1) % AVANT; if (rempli < AVANT) rempli++;
+      voix = rms > seuil ? voix + 1 : 0;
+      if (voix >= 4) {   // 80 ms de voix d'affilée : quelqu'un parle
+        wav = (uint8_t *)ps_malloc(44 + maxEch * 2);
+        if (!wav) return nullptr;
+        ech = (int16_t *)(wav + 44);
+        for (int k = 0; k < rempli; k++) memcpy(ech + k * TR, anneau + ((pos - rempli + k + AVANT) % AVANT) * TR, TR * 2);
+        n = rempli * TR;
+        parle = true; silence = 0; trameVoix = voix;
+      }
+    } else {
+      n += TR;
+      if (rms > seuil * 0.6f) { silence = 0; trameVoix++; } else silence++;
+      if (silence >= 30 || n + TR > maxEch) break;
+    }
+  }
+  if (!parle) return nullptr;
+  if (trameVoix < 12 || (stop && *stop)) { free(wav); return nullptr; }   // moins de 0,25 s de voix : un bruit (claquement, porte…)
+  enteteWav(wav, n);
+  taille = 44 + n * 2;
+  return wav;
 }

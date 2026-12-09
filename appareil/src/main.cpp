@@ -711,6 +711,8 @@ static void carteTuto() {
 }
 // après une mise à jour : ce qui a changé (une seule fois)
 static const char *NOUVEAUTES[] = {
+  "Mains libres : dis « Komi… »",
+  "Voix plus fluide",
   "Les deux boutons ensemble : j'annule",
   "Haut-parleur toujours prêt",
   "Réponses plus rapides",
@@ -933,6 +935,8 @@ String executerCommande(const String &brute) {
     return derniereSauvegardeOk ? "Code appareil réglé et enregistré." : "ATTENTION : code réglé mais PAS enregistré dans la mémoire.";
   }
   if (bas == "testserveur" || bas == "test serveur") return lancerTestServeur();
+  if (bas == "mainslibres on" || bas == "mains libres on") { R.mainsLibres = true; sauverReglages(); return "Mains libres activé : dis « Komi… »."; }
+  if (bas == "mainslibres off" || bas == "mains libres off") { R.mainsLibres = false; sauverReglages(); return "Mains libres coupé."; }
   if (bas == "son" || bas == "test son") { allumerEcran(); ui::sousTitre("Test du haut-parleur…", 1500); return "Volume " + String(R.volume) + ", " + audio::diagnostic(); }
   if (bas == "memoire" || bas == "mémoire")
     return "Mémoire interne libre " + String(memoireInterne()) + " o (plus gros bloc " + String(blocInterne()) + " o, minimum vu " +
@@ -957,6 +961,51 @@ String executerCommande(const String &brute) {
 }
 
 // ------------------------------------------------------------------ démarrage
+// ------------------------------------------------------------------ mains libres : « Komi, … »
+// Le boîtier écoute en continu (rien ne part tant que personne ne parle). Quand quelqu'un parle, un court extrait
+// part au relais, qui dit si la phrase commence par « Komi » ; on ne garde rien. Pause pendant qu'il parle, écoute,
+// joue de la musique, en mode école, en « ne pas déranger », et dans les applis qui utilisent le micro.
+static volatile bool oreillePause = true;
+static void tacheOreille(void *) {
+  float sensibilite = 1.0f;          // monte après des faux départs (télé, discussion), redescend avec le temps
+  int faux = 0, jour = -1, nbJour = 0;
+  uint32_t dernierEnvoi = 0, dernierRelache = millis();
+  while (true) {
+    if (oreillePause || !R.mainsLibres || !reseau::connecte() || !R.serveur.length() || !R.code.length()) { vTaskDelay(pdMS_TO_TICKS(300)); continue; }
+    if (millis() - dernierRelache > 10 * 60000) { dernierRelache = millis(); sensibilite = std::max(1.0f, sensibilite * 0.85f); }
+    size_t n = 0;
+    uint8_t *wav = audio::guetter(n, 3000, sensibilite, &oreillePause);
+    if (!wav) continue;
+    // garde-fous : pas plus d'un extrait toutes les 2 s, ni plus de 900 par jour (limites gratuites de Groq)
+    time_t t = time(nullptr); struct tm tm; localtime_r(&t, &tm);
+    if (tm.tm_yday != jour) { jour = tm.tm_yday; nbJour = 0; }
+    if (oreillePause || (dernierEnvoi && millis() - dernierEnvoi < 2000) || nbJour >= 900) { free(wav); continue; }
+    dernierEnvoi = millis(); nbJour++;
+    Tampon r;
+    int code = relaisRapide("eveil", "POST", "audio/wav", wav, n, r, 8000);
+    free(wav);
+    JsonDocument d;
+    if (code != 200 || deserializeJson(d, r.d, r.n)) { vTaskDelay(pdMS_TO_TICKS(1500)); continue; }
+    if (!(d["eveil"] | false)) {
+      if (++faux >= 4) { faux = 0; sensibilite = std::min(2.6f, sensibilite * 1.25f); }   // on parle beaucoup autour : moins sensible
+      continue;
+    }
+    faux = 0;
+    if (oreillePause) continue;
+    String reste = d["texte"] | "";
+    reste.trim();
+    derniereActivite = millis();
+    sonnerie = false;
+    if (reste.length() >= 3) cerveau::question(reste);   // « Komi, quelle heure est-il ? » : il répond directement
+    else cerveau::parler();                              // « Komi ! » : il t'écoute
+    vTaskDelay(pdMS_TO_TICKS(1500));
+  }
+}
+static bool appliMicro() {   // applis qui se servent du micro : l'oreille se tait
+  String t = ui::typeCarte();
+  return t == "accordeur" || t == "radar" || t == "bruit" || t == "test" || t == "blindtest" || t == "calibrage" || t == "metronome";
+}
+
 // les deux boutons du côté appuyés ensemble : on arrête tout ce qui était demandé (écoute, réponse, voix, radio, alarme)
 static void annulerTout() {
   allumerEcran();
@@ -1249,6 +1298,7 @@ void setup() {
   tachePsram(tacheRappels, "rappels", 8192, nullptr, 1, 0);
   filePhotos = xQueueCreate(2, sizeof(DemandePhoto *));
   tachePsram(tachePhotos, "photos", 8192, nullptr, 2, 0);
+  tachePsram(tacheOreille, "oreille", 8192, nullptr, 2, 1);
 
   // réveil : les yeux s'ouvrent
   ui::humeur(H_DORT);
@@ -1650,6 +1700,8 @@ void loop() {
   }
 
   ui::musique(audio::radioActive());
+  oreillePause = !R.mainsLibres || ecoleActif || cerveau::silence || cerveau::occupe() || audio::radioActive() || sonnerie || reveilActif ||
+                 nePasDeranger() || appliMicro() || ui::activiteActuelle() != A_REPOS || m - debutBoucle < 8000;
   if (reveilActif) derniereActivite = m;
 
   etapeBoucle = 11;

@@ -36,6 +36,7 @@ void chargerReglages() {
   R.nuit = P.getBool("nuit", R.nuit);
   R.sousTitres = P.getBool("st", R.sousTitres);
   R.sonsUi = P.getBool("su", R.sonsUi);
+  R.mainsLibres = P.getBool("ml", R.mainsLibres);
   R.ndd = P.getBool("ndd", R.ndd);
   R.nddDebut = P.getInt("nddD", R.nddDebut);
   R.nddFin = P.getInt("nddF", R.nddFin);
@@ -84,6 +85,7 @@ void sauverReglages() {
   P.putBool("nuit", R.nuit);
   P.putBool("st", R.sousTitres);
   P.putBool("su", R.sonsUi);
+  P.putBool("ml", R.mainsLibres);
   P.putBool("ndd", R.ndd);
   P.putInt("nddD", R.nddDebut);
   P.putInt("nddF", R.nddFin);

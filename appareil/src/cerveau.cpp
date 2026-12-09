@@ -71,9 +71,10 @@ static std::vector<String> decouper(const String &t) {
     char c = t[i];
     cur += c;
     bool fin = (c == '.' || c == '!' || c == '?' || c == ';' || c == ':') && (i + 1 >= t.length() || t[i + 1] == ' ');
-    size_t mini = morceaux.empty() ? 25 : 70;
-    if ((fin && cur.length() >= mini) || cur.length() > 260) {
-      if (cur.length() > 260 && !fin) {  // coupe sur un espace
+    // 1er morceau court (il commence à parler vite), puis de gros morceaux : moins de coupures entre les phrases
+    size_t mini = morceaux.empty() ? 25 : 170;
+    if ((fin && cur.length() >= mini) || cur.length() > 380) {
+      if (cur.length() > 380 && !fin) {  // coupe sur un espace
         int e = cur.lastIndexOf(' ');
         if (e > 100) { String reste = cur.substring(e + 1); cur = cur.substring(0, e); morceaux.push_back(cur); cur = reste; continue; }
       }

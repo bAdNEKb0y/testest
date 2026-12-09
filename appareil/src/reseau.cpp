@@ -91,7 +91,7 @@ static String reglagesJson() {
   d["style"] = R.style; d["voix"] = R.voix; d["debit"] = R.debit;
   char c[8]; snprintf(c, sizeof c, "#%06X", (unsigned)R.couleur); d["couleur"] = c;
   d["forme"] = R.forme; d["luminosite"] = R.luminosite; d["volume"] = R.volume; d["micro"] = R.micro; d["sens_toucher"] = R.sensToucher; d["veille"] = R.veille;
-  d["nuit"] = R.nuit; d["nuit_debut"] = R.nuitDebut; d["nuit_fin"] = R.nuitFin; d["sous_titres"] = R.sousTitres; d["sons_ui"] = R.sonsUi;
+  d["nuit"] = R.nuit; d["nuit_debut"] = R.nuitDebut; d["nuit_fin"] = R.nuitFin; d["sous_titres"] = R.sousTitres; d["sons_ui"] = R.sonsUi; d["mains_libres"] = R.mainsLibres;
   d["ndd"] = R.ndd; d["ndd_debut"] = R.nddDebut; d["ndd_fin"] = R.nddFin; d["objectif_pas"] = R.objectifPas; d["cadran"] = R.cadran;
   d["wifi_erreur"] = derniereErreur;
   d["wifi_invite_nom"] = R.wifiInviteNom; d["wifi_invite_regle"] = R.wifiInviteMdp.length() > 0;
@@ -144,6 +144,7 @@ static void routes() {
     if (!d["nuit_fin"].isNull()) R.nuitFin = constrain(d["nuit_fin"].as<int>(), 0, 23);
     if (!d["sous_titres"].isNull()) R.sousTitres = d["sous_titres"].as<bool>();
     if (!d["sons_ui"].isNull()) R.sonsUi = d["sons_ui"].as<bool>();
+    if (!d["mains_libres"].isNull()) R.mainsLibres = d["mains_libres"].as<bool>();
     sauverReglages();
     appliquerReglages();
     json(reglagesJson());

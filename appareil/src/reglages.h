@@ -25,6 +25,7 @@ struct Reglages {
   bool nuit = true;           // mode nuit (visage endormi, écran sombre)
   bool sousTitres = true;
   bool sonsUi = true;         // petits sons de l'interface
+  bool mainsLibres = true;    // dis « Komi » pour lui parler, sans toucher
   bool ndd = false;           // ne pas déranger (plage horaire) : ni proposition, ni sonnerie de rappel ; les réveils sonnent quand même
   int nddDebut = 12, nddFin = 14;
   int objectifPas = 6000;

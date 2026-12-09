@@ -270,10 +270,11 @@ function sans_hallucination($t) {
     return preg_match('/^(sous-titr|merci d.avoir regard|abonnez-vous|amara\.org|\.+$)/iu', $t) ? '' : $t;
 }
 // écoute avec Groq (Whisper, gratuit sans carte) : [code, texte]
-function groq_ecouter($wav) {
-    [$c, $b] = http(GROQ_URL . '/openai/v1/audio/transcriptions', ['authorization: Bearer ' . $GLOBALS['GROQ_KEY']],
-        ['file' => new CURLStringFile($wav, 'voix.wav', 'audio/wav'), 'model' => 'whisper-large-v3-turbo', 'language' => 'fr',
-         'response_format' => 'json', 'temperature' => '0'], 30);
+function groq_ecouter($wav, $indice = '') {
+    $champs = ['file' => new CURLStringFile($wav, 'voix.wav', 'audio/wav'), 'model' => 'whisper-large-v3-turbo', 'language' => 'fr',
+               'response_format' => 'json', 'temperature' => '0'];
+    if ($indice !== '') $champs['prompt'] = $indice;   // aide Whisper à bien écrire « Komi »
+    [$c, $b] = http(GROQ_URL . '/openai/v1/audio/transcriptions', ['authorization: Bearer ' . $GLOBALS['GROQ_KEY']], $champs, 30);
     return [$c, $c === 200 ? sans_hallucination(json_decode((string)$b, true)['text'] ?? '') : ''];
 }
 // fabrique la voix sans Azure : Vercel d'abord, puis la passerelle. Renvoie [code, son brut 16 kHz ou null]
@@ -309,6 +310,21 @@ function ecoute_sans_azure($wav) {
         if ($code === 200) return [200, $t];
     }
     return [$code, ''];
+}
+// mot d'éveil « Komi » (mains libres) : Whisper l'écrit parfois « Komi », « Comi », « commis », « Kami »…
+// Renvoie [entendu ?, la suite de la phrase]. Le mot doit être dans les 3 premiers mots. (fonction pure)
+function mot_eveil($texte) {
+    $t = trim(preg_replace('/\s+/u', ' ', (string)$texte));
+    $mots = preg_split('/[\s,.!?;:…«»"\'’-]+/u', $t, -1, PREG_SPLIT_NO_EMPTY | PREG_SPLIT_OFFSET_CAPTURE);
+    foreach (array_slice($mots, 0, 3) as [$m, $pos]) {
+        $b = mb_strtolower($m);
+        $b = strtr($b, ['é' => 'e', 'è' => 'e', 'ê' => 'e', 'ï' => 'i', 'î' => 'i', 'ô' => 'o', 'ö' => 'o']);
+        if (preg_match('/^(k|c|q|qu)(o|au|a)m+(i|y|ie|is|it|ix|ee|e)$/u', $b) && $b !== 'come' && $b !== 'comme' && $b !== 'came') {
+            $reste = trim(substr($t, $pos + strlen($m)), " \t,.!?;:…-");
+            return [true, $reste];
+        }
+    }
+    return [false, ''];
 }
 // essai complet : Komi dit une phrase, puis l'écoute et la retranscrit (pour le diagnostic)
 function essai_voix_ecoute() {
@@ -3462,6 +3478,16 @@ if ($a === 'proactif' && $APPAREIL) {
 }
 
 // ---------------------------------------------------------------- oreilles du boîtier : voix → texte (Azure)
+// ---------------------------------------------------------------- mains libres : a-t-on dit « Komi » ?
+// Le boîtier envoie un court extrait dès qu'il entend parler ; on ne garde rien.
+if ($a === 'eveil') {
+    $wav = file_get_contents('php://input', false, null, 0, 600000);
+    if (strlen($wav) < 3000 || !cle_ok($GROQ_KEY)) json_out(['eveil' => false]);
+    [$c, $txt] = groq_ecouter($wav, 'Komi, ');
+    if ($c !== 200) json_out(['eveil' => false, 'code' => $c]);
+    [$ok, $reste] = mot_eveil($txt);
+    json_out(['eveil' => $ok, 'texte' => $ok ? $reste : '']);
+}
 if ($a === 'ecoute') {
     $wav = file_get_contents('php://input', false, null, 0, 3000000);
     if (strlen($wav) < 3000) json_out(['texte' => '']);
