@@ -799,6 +799,51 @@ void appliquerReglages() {
   // la luminosité suit toute seule le nouveau réglage (transition douce dans la boucle), sans repasser par le noir
 }
 
+// ------------------------------------------------------------------ test du serveur (demandé par configurer-komi.html)
+// Vrai essai : le boîtier appelle le relais avec son code, comme pour une question. Résultat lu dans « etat ».
+static String testServeur;            // résultat (écrit seulement par la tâche du test, lu quand elle a fini)
+static bool testServeurLance = false;
+static volatile bool testServeurEnCours = false;
+static SemaphoreHandle_t semTestServeur = nullptr;
+static void unTestServeur() {
+  String r;
+  if (!reseau::connecte()) r = "✗ Pas de Wi-Fi : règle d'abord ta box (étape 2).";
+  else if (!R.serveur.length() || !R.code.length()) r = "✗ Adresse du serveur ou code appareil manquant.";
+  else {
+    Tampon t;
+    int code = relais("agenda", "GET", nullptr, nullptr, 0, t, 20000);
+    JsonDocument d;
+    String detail;
+    if (t.n && !deserializeJson(d, t.d, t.n)) detail = d["erreur"] | "";
+    if (code == 200) r = "✓ Le serveur répond et accepte le code. Touche le visage et pose une question !";
+    else if (code == 401) r = "✗ Code refusé : " + (detail.length() ? detail : String("le code du boîtier n'est pas le même que CODE_APPAREIL sur Vercel.")) +
+                            " (Sur Vercel, après avoir changé CODE_APPAREIL, il faut redéployer.)";
+    else if (code == 0) r = "✗ Serveur injoignable : " + erreurReseau + ".";
+    else if (code == 404) r = "✗ Adresse introuvable (404) : vérifie " + R.serveur;
+    else r = "✗ Le serveur a répondu " + String(code) + (detail.length() ? " : " + detail : String("."));
+  }
+  testServeur = r;
+  Serial.println("[test serveur] " + r);
+}
+static void tacheTestServeur(void *) {   // reste en attente : relancée à chaque demande (pas de fuite de mémoire)
+  while (true) {
+    xSemaphoreTake(semTestServeur, portMAX_DELAY);
+    unTestServeur();
+    testServeurEnCours = false;
+  }
+}
+static String lancerTestServeur() {
+  if (testServeurEnCours) return "Test déjà en cours.";
+  if (!semTestServeur) {
+    semTestServeur = xSemaphoreCreateBinary();
+    if (!semTestServeur || !tachePsram(tacheTestServeur, "testsrv", 8192, nullptr, 1, 0)) { semTestServeur = nullptr; return "✗ Impossible de lancer le test."; }
+  }
+  testServeurLance = true;
+  testServeurEnCours = true;
+  xSemaphoreGive(semTestServeur);
+  return "Test du serveur lancé.";
+}
+
 String etatAppareil() {
   JsonDocument d;
   d["wifi"] = reseau::connecte() ? reseau::nomReseau() : (reseau::enConfiguration() ? "installation (" + reseau::nomAP() + ")" : "déconnecté");
@@ -816,6 +861,7 @@ String etatAppareil() {
   d["sauvegarde"] = derniereSauvegardeOk;
   d["config"] = reseau::enConfiguration();
   d["serveur"] = R.serveur; d["code_regle"] = R.code.length() > 0;
+  if (testServeurLance) d["test_serveur"] = testServeurEnCours ? String("en cours") : testServeur;
   if (reseau::erreurWifi().length()) d["wifi_erreur"] = reseau::erreurWifi();
   d["redemarrage"] = (int)esp_reset_reason();
   String s;
@@ -886,6 +932,7 @@ String executerCommande(const String &brute) {
     R.code = c; sauverReglages();
     return derniereSauvegardeOk ? "Code appareil réglé et enregistré." : "ATTENTION : code réglé mais PAS enregistré dans la mémoire.";
   }
+  if (bas == "testserveur" || bas == "test serveur") return lancerTestServeur();
   if (bas == "memoire" || bas == "mémoire")
     return "Mémoire interne libre " + String(memoireInterne()) + " o (plus gros bloc " + String(blocInterne()) + " o, minimum vu " +
            String((uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)) + " o), PSRAM libre " + String(ESP.getFreePsram()) + " o.";

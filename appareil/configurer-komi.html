@@ -219,7 +219,15 @@ $('envoyerRelais').onclick = async () => {
     const e = await etat();
     if (/ATTENTION|invalide/.test(r1 + r2) || e.sauvegarde === false)
       return message('msgRelais', '✗ Le boîtier n\'a pas pu l\'enregistrer : ' + r1 + ' ' + r2 + ' Copie le journal et envoie-le.', 'err');
-    message('msgRelais', '✓ Enregistré dans le boîtier (il le garde même débranché). Cerveau : ' + (e.cerveau || '—') + '. Mets exactement le même code dans CODE_APPAREIL sur Vercel.', 'ok');
+    message('msgRelais', '✓ Enregistré dans le boîtier (il le garde même débranché). Je vérifie maintenant que le serveur répond…', 'ok');
+    await commande('testserveur');
+    let r = 'en cours';
+    for (let i = 0; i < 25 && r === 'en cours'; i++) {
+      await pause(2000);
+      try { r = JSON.parse(await commande('etat')).test_serveur || 'en cours'; } catch (_) {}
+    }
+    if (r === 'en cours') message('msgRelais', '✓ Enregistré, mais le serveur n\'a pas répondu à temps. Réessaie dans un instant, ou copie le journal et envoie-le.', 'err');
+    else message('msgRelais', '✓ Enregistré dans le boîtier. Test du serveur : ' + r, r.startsWith('✓') ? 'ok' : 'err');
   } catch (e) { message('msgRelais', 'Erreur : ' + e.message, 'err'); }
 };
 $('copier').onclick = () => navigator.clipboard.writeText(journal.join('\n')).then(() => { $('copier').textContent = 'Copié ✓'; setTimeout(() => $('copier').textContent = 'Copier le journal', 1500); });
