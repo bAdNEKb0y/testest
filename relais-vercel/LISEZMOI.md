@@ -31,6 +31,8 @@ un vrai essai voix → écoute toutes les 10 minutes au plus).
 | `PHRASE_SECRETE` | phrase pour déverrouiller la page web |
 | `ANTHROPIC_KEY` | facultatif : ta propre clé d'API Claude (`sk-ant-api03-…`), prioritaire sur la passerelle |
 | `GROQ_KEY` | facultatif : écoute plus précise (Whisper chez Groq, gratuit sans carte) |
+| `GROQ_CERVEAU_KEY` | facultatif : cerveau de secours chez Groq quand Claude n'est pas disponible (sinon `GROQ_KEY` sert aussi pour ça) |
+| `MODELE_GROQ` | facultatif : modèle Groq du cerveau de secours (`openai/gpt-oss-120b` par défaut) |
 | `AZURE_KEY`, `AZURE_REGION` | facultatif : Azure à la place (prioritaire s'il est rempli) |
 | `VOIX_LOCALE` | `0` pour couper la voix et l'écoute calculées sur Vercel |
 | `MODELE_SECOURS`, `VOIX_PASSERELLE`, `ECOUTE_PASSERELLE` | facultatif : autres modèles de la passerelle |

@@ -21,6 +21,8 @@ $PRIM_KEY       = 'COLLE_TA_CLE_PRIM_ICI';         // prim.iledefrance-mobilites
 $AZURE_KEY      = 'COLLE_TA_CLE_AZURE_ICI';        // Azure → ressource "Speech" (offre gratuite F0)
 $AZURE_REGION   = 'francecentral';
 $GROQ_KEY       = '';                              // facultatif : console.groq.com → API Keys (gratuit, sans carte) = écoute plus précise
+$GROQ_CERVEAU_KEY = '';                            // facultatif : clé Groq pour le cerveau de secours (sinon GROQ_KEY)
+$MODELE_GROQ    = 'openai/gpt-oss-120b';           // cerveau de secours chez Groq, quand Claude n'est pas disponible
 $VOIX           = 'fr-FR-RemyMultilingualNeural';  // ou fr-FR-HenriNeural, fr-FR-DeniseNeural, fr-FR-VivienneMultilingualNeural
 $NOM            = 'Komi';
 $TON_PRENOM     = 'Hector';
@@ -38,7 +40,7 @@ $PERSONNALITE   = "Tu es drôle, chaleureux, un peu taquin, curieux, avec un cô
 if (is_file(__DIR__ . '/relay-config.php')) require __DIR__ . '/relay-config.php';
 // Sur Vercel (ou tout hébergeur à variables d'environnement), les réglages viennent de là : ANTHROPIC_KEY, AZURE_KEY…
 foreach (['PHRASE_SECRETE', 'ANTHROPIC_KEY', 'PRIM_KEY', 'AZURE_KEY', 'AZURE_REGION', 'VOIX', 'TON_PRENOM', 'TA_VILLE', 'LAPOSTE_KEY',
-          'TMDB_KEY', 'SPOTIFY_ID', 'SPOTIFY_SECRET', 'CODE_APPAREIL', 'MODELE', 'GROQ_KEY'] as $__v) {
+          'TMDB_KEY', 'SPOTIFY_ID', 'SPOTIFY_SECRET', 'CODE_APPAREIL', 'MODELE', 'GROQ_KEY', 'GROQ_CERVEAU_KEY', 'MODELE_GROQ'] as $__v) {
     $__e = getenv($__v);
     if ($__e !== false && $__e !== '') $$__v = $__e;
 }
@@ -122,6 +124,7 @@ const UA  = 'KomiCompagnon/1.0';
 // ---------------------------------------------------------------- passerelle d'IA de Vercel (AI Gateway)
 // Sur Vercel, plus besoin de clé Anthropic ni Azure : le projet s'identifie tout seul (jeton OIDC que Vercel ajoute à chaque appel).
 // Ta propre clé, si tu en mets une, reste prioritaire.
+define('GROQ_URL', getenv('GROQ_URL') ?: 'https://api.groq.com');   // GROQ_URL : seulement pour les essais
 define('PASSERELLE', getenv('PASSERELLE_URL') ?: 'https://ai-gateway.vercel.sh');
 $MODELE_SECOURS    = getenv('MODELE_SECOURS') ?: 'nvidia/nemotron-3.5-lightning-free';   // gratuit, si Claude n'est pas compris dans ton offre
 $VOIX_PASSERELLE   = getenv('VOIX_PASSERELLE') ?: 'fish-audio/s3-pro-free';               // voix gratuite
@@ -268,7 +271,7 @@ function sans_hallucination($t) {
 }
 // écoute avec Groq (Whisper, gratuit sans carte) : [code, texte]
 function groq_ecouter($wav) {
-    [$c, $b] = http('https://api.groq.com/openai/v1/audio/transcriptions', ['authorization: Bearer ' . $GLOBALS['GROQ_KEY']],
+    [$c, $b] = http(GROQ_URL . '/openai/v1/audio/transcriptions', ['authorization: Bearer ' . $GLOBALS['GROQ_KEY']],
         ['file' => new CURLStringFile($wav, 'voix.wav', 'audio/wav'), 'model' => 'whisper-large-v3-turbo', 'language' => 'fr',
          'response_format' => 'json', 'temperature' => '0'], 30);
     return [$c, $c === 200 ? sans_hallucination(json_decode((string)$b, true)['text'] ?? '') : ''];
@@ -348,8 +351,8 @@ if ((($_GET['a'] ?? '') === 'spotify_connexion' || (isset($_GET['code'], $_GET['
 if (($_GET['a'] ?? '') === 'sante' && !$APPAREIL) {
     $r = ['php' => PHP_VERSION, 'passerelle' => passerelle_jeton() !== '', 'stockage' => (bool)kv_conf(), 'code_appareil' => strlen($CODE_APPAREIL) >= 12,
           'cle_anthropic' => cle_ok($ANTHROPIC_KEY), 'cle_azure' => cle_ok($AZURE_KEY), 'cle_groq' => cle_ok($GROQ_KEY),
-          'sur_vercel' => sur_vercel(), 'voix_vercel' => voix_locale_dispo()];
-    if ($r['passerelle'] || $r['voix_vercel']) {
+          'sur_vercel' => sur_vercel(), 'voix_vercel' => voix_locale_dispo(), 'cle_groq_cerveau' => groq_cle() !== ''];
+    if ($r['passerelle'] || $r['voix_vercel'] || $r['cle_groq_cerveau']) {
         $essais = json_decode((string)cache_get('sante_essais', 600), true);
         if (!$essais) {
             $test = function ($secours) {
@@ -359,6 +362,12 @@ if (($_GET['a'] ?? '') === 'sante' && !$APPAREIL) {
             };
             $essais = ['cerveau' => cle_ok($ANTHROPIC_KEY) ? 'clé personnelle' : $test(false), 'cerveau_gratuit' => $test(true),
                        'voix_et_ecoute' => cle_ok($AZURE_KEY) ? 'clé Azure' : essai_voix_ecoute(), 'quand' => date('H:i')];
+            if (groq_cle() !== '') {
+                $t0 = microtime(true);
+                $g = groq_cerveau('Tu es un test de connexion.', [['role' => 'user', 'content' => 'Réponds juste : ok']]);
+                $essais['cerveau_groq'] = ['modele' => $MODELE_GROQ, 'ok' => (bool)$g, 'ms' => (int)round((microtime(true) - $t0) * 1000),
+                                           'reponse' => $g ? mb_substr(groq_texte($g->content), 0, 60) : '', 'utilise_en_premier' => groq_prefere()];
+            }
             cache_set('sante_essais', json_encode($essais, JSON_UNESCAPED_UNICODE));
         }
         $r['essais'] = $essais;
@@ -509,6 +518,12 @@ if ($a === 'diag') {
         }
     } else $ajout('Cerveau (Claude)', false, 'aucune clé, et pas sur Vercel',
         'Le plus simple : mets le relais sur Vercel, il n’y a alors aucune clé à remplir. Sinon colle une clé d’API (sk-ant-api03-…) dans $ANTHROPIC_KEY.');
+    if (groq_cle() !== '') {
+        $t0 = microtime(true);
+        $g = groq_cerveau('Tu es un test de connexion.', [['role' => 'user', 'content' => 'Réponds juste : ok']]);
+        $ajout('Cerveau de secours (Groq)', (bool)$g, $g ? 'répond en ' . (int)round((microtime(true) - $t0) * 1000) . ' ms (' . $GLOBALS['MODELE_GROQ'] . ')' . (groq_prefere() ? ' — utilisé à la place de Claude' : ' — prend le relais si Claude ne répond pas') : 'ne répond pas',
+            'Vérifie la clé GROQ_CERVEAU_KEY (ou GROQ_KEY) sur console.groq.com. Si le modèle a changé de nom, mets-en un autre dans MODELE_GROQ.');
+    }
     if (!$cle($GLOBALS['PRIM_KEY'])) $ajout('Transports (PRIM)', false, 'clé non renseignée', 'Colle ton jeton dans $PRIM_KEY (prim.iledefrance-mobilites.fr → Mes jetons).');
     else {
         $qs = preg_replace('/%5B\d+%5D/', '%5B%5D', http_build_query(['q' => 'Châtelet', 'type' => ['stop_area'], 'count' => 1]));
@@ -2376,9 +2391,112 @@ function usage_noter($u, $nouvelleQuestion = false) {
     @chmod($f, 0600);
 }
 
+// ---------------------------------------------------------------- cerveau de secours : Groq (gratuit), quand Claude n'est pas disponible
+// Groq parle le format d'OpenAI : on traduit l'aller (messages, outils) et le retour (texte, appels d'outils) au format de Claude.
+// L'offre gratuite est petite (environ 8 000 jetons par minute) : consignes raccourcies, outils essentiels, fin de conversation seulement.
+function groq_cle() { $k = $GLOBALS['GROQ_CERVEAU_KEY'] ?? ''; return cle_ok($k) ? $k : (cle_ok($GLOBALS['GROQ_KEY'] ?? '') ? $GLOBALS['GROQ_KEY'] : ''); }
+// Groq d'abord quand on n'a pas de clé Claude et que la passerelle de Vercel ne donne pas Claude
+function groq_prefere() { return !cle_ok($GLOBALS['ANTHROPIC_KEY']) && groq_cle() !== '' && (passerelle_jeton() === '' || passerelle_claude_refuse()); }
+const GROQ_OUTILS = ['meteo', 'minuteur', 'ajouter_rappel', 'voir_agenda', 'jouer_radio', 'arreter_musique', 'prochains_departs', 'afficher_fiche', 'afficher_appareil', 'calcul', 'hasard'];
+function groq_texte($c) {   // contenu Claude (texte ou blocs) → texte simple
+    if (is_string($c)) return $c;
+    $t = [];
+    foreach ((array)$c as $b) {
+        $b = (object)$b;
+        if (($b->type ?? '') === 'text') $t[] = $b->text ?? '';
+        elseif (($b->type ?? '') === 'image') $t[] = '[image]';
+    }
+    return implode("\n", $t);
+}
+function groq_systeme($system) {
+    $s = is_string($system) ? $system : groq_texte($system);
+    foreach (['PETITS OUTILS', 'BRIEFING DU MATIN'] as $bloc) $s = preg_replace('/\n\n' . $bloc . '.*?(?=\n\n[A-ZÉÈ ]{4,}|$)/su', '', $s);
+    $s = mb_substr($s, 0, 2600);
+    return $s . "\n\nRéponds en français, court et naturel. Commence par la balise d'humeur comme demandé. N'invente pas de résultat d'outil.";
+}
+function groq_schema($sc) {   // schéma d'outil allégé : descriptions des champs raccourcies (chaque jeton compte)
+    if (!is_array($sc)) return $sc;
+    foreach ($sc as $k => $v) {
+        if ($k === 'description' && is_string($v)) $sc[$k] = mb_substr($v, 0, 70);
+        elseif (is_array($v)) $sc[$k] = groq_schema($v);
+    }
+    return $sc;
+}
+function groq_requete($system, $messages, $avecOutils = true) {
+    $msgs = [];
+    foreach ($messages as $m) {
+        $m = json_decode(json_encode($m), true);
+        $role = $m['role'] ?? 'user'; $c = $m['content'] ?? '';
+        if (is_string($c)) { $msgs[] = ['role' => $role, 'content' => $c]; continue; }
+        if ($role === 'assistant') {
+            $texte = []; $appels = [];
+            foreach ($c as $b) {
+                if (($b['type'] ?? '') === 'text') $texte[] = $b['text'] ?? '';
+                elseif (($b['type'] ?? '') === 'tool_use')
+                    $appels[] = ['id' => $b['id'], 'type' => 'function', 'function' => ['name' => $b['name'], 'arguments' => json_encode($b['input'] ?: new stdClass(), JSON_UNESCAPED_UNICODE)]];
+            }
+            $a = ['role' => 'assistant', 'content' => implode("\n", $texte)];
+            if ($appels) $a['tool_calls'] = $appels;
+            $msgs[] = $a;
+        } else {
+            $texte = [];
+            foreach ($c as $b) {
+                if (($b['type'] ?? '') === 'tool_result') {
+                    $r = $b['content'] ?? '';
+                    $msgs[] = ['role' => 'tool', 'tool_call_id' => $b['tool_use_id'], 'content' => mb_substr(is_string($r) ? $r : groq_texte($r), 0, 1500)];
+                } elseif (($b['type'] ?? '') === 'text') $texte[] = $b['text'] ?? '';
+                elseif (($b['type'] ?? '') === 'image') $texte[] = '[photo jointe : je ne peux pas la voir pour l\'instant]';
+            }
+            if ($texte) $msgs[] = ['role' => 'user', 'content' => implode("\n", $texte)];
+        }
+    }
+    // fin de conversation seulement, en commençant par une vraie question
+    $msgs = array_slice($msgs, -8);
+    while ($msgs && $msgs[0]['role'] !== 'user') array_shift($msgs);
+    array_unshift($msgs, ['role' => 'system', 'content' => groq_systeme($system)]);
+    $corps = ['model' => $GLOBALS['MODELE_GROQ'], 'messages' => $msgs, 'max_tokens' => 900, 'temperature' => 0.6];
+    if (str_contains($GLOBALS['MODELE_GROQ'], 'gpt-oss')) $corps['reasoning_effort'] = 'low';
+    if ($avecOutils) {
+        $outils = [];
+        foreach ($GLOBALS['OUTILS'] ?? [] as $o)
+            if (isset($o['input_schema'], $o['name']) && in_array($o['name'], GROQ_OUTILS, true))
+                $outils[] = ['type' => 'function', 'function' => ['name' => $o['name'], 'description' => mb_substr($o['description'] ?? '', 0, 160), 'parameters' => groq_schema($o['input_schema'])]];
+        if ($outils) { $corps['tools'] = $outils; $corps['tool_choice'] = 'auto'; }
+    }
+    return $corps;
+}
+// renvoie une réponse au format de Claude (objet avec content et stop_reason), ou null
+function groq_cerveau($system, $messages) {
+    $cle = groq_cle();
+    if ($cle === '') return null;
+    foreach ([true, true, false] as $i => $avecOutils) {   // 2 essais avec outils, puis sans si le modèle se trompe dans l'appel
+        $corps = groq_requete($system, $messages, $avecOutils);
+        [$code, $b] = http(GROQ_URL . '/openai/v1/chat/completions', ['content-type: application/json', 'authorization: Bearer ' . $cle],
+            json_encode($corps, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 45);
+        $j = json_decode((string)$b, true);
+        if ($code === 200 && isset($j['choices'][0]['message'])) {
+            $msg = $j['choices'][0]['message']; $blocs = [];
+            if (trim((string)($msg['content'] ?? '')) !== '') $blocs[] = (object)['type' => 'text', 'text' => $msg['content']];
+            foreach ($msg['tool_calls'] ?? [] as $tc) {
+                $in = json_decode($tc['function']['arguments'] ?? '{}');
+                $blocs[] = (object)['type' => 'tool_use', 'id' => $tc['id'] ?? ('t' . bin2hex(random_bytes(6))), 'name' => $tc['function']['name'] ?? '', 'input' => is_object($in) ? $in : new stdClass()];
+            }
+            if (!$blocs) $blocs[] = (object)['type' => 'text', 'text' => '[neutre] Hmm, je n\'ai pas compris. Tu peux répéter ?'];
+            $outil = !empty($msg['tool_calls']);
+            return (object)['content' => $blocs, 'stop_reason' => $outil ? 'tool_use' : 'end_turn', 'modele' => 'groq'];
+        }
+        error_log("compagnon: Groq $code " . substr((string)$b, 0, 300));
+        if ($code === 429) { usleep(1500000); continue; }   // trop de demandes d'un coup : on souffle un peu
+        if ($code !== 400) break;   // 400 = appel d'outil mal formé : on réessaie (puis sans outils)
+    }
+    return null;
+}
+
 function claude($system, $messages) {
+    if (groq_prefere()) { $r = groq_cerveau($system, $messages); if ($r) return $r; }
     [$code, $body, $gratuit] = cerveau_appel(['max_tokens' => 1500, 'system' => $system, 'tools' => outils_avec_cache(), 'messages' => $messages], 60);
     if ($code !== 200) error_log("compagnon: API Claude $code " . substr((string)$body, 0, 300));
+    if ($code !== 200 && !groq_prefere() && groq_cle() !== '') return groq_cerveau($system, $messages);   // Claude injoignable : Groq prend le relais
     // décodé en objets pour renvoyer les blocs de recherche intacts au tour suivant
     $r = $code === 200 ? json_decode($body) : null;
     if ($r) usage_noter($gratuit ? null : ($r->usage ?? null));
@@ -2392,7 +2510,13 @@ function sse($ev, $data) {
     flush();
 }
 // même appel que claude(), mais en flux : chaque morceau de texte est envoyé à la page dès qu'il arrive
+function groq_flux($system, $messages) {   // Groq sans flux : on envoie le texte d'un coup à la page
+    $r = groq_cerveau($system, $messages);
+    if ($r) foreach ($r->content as $b) if (($b->type ?? '') === 'text') sse('texte', ['t' => $b->text]);
+    return $r;
+}
 function claude_flux($system, $messages) {
+    if (groq_prefere()) { $r = groq_flux($system, $messages); if ($r) return $r; }
     $secours = passerelle_claude_refuse();
     for ($essai = 0; $essai < 3; $essai++) {
         [$url, $entetes, $corps, $gratuit] = cerveau_requete(['max_tokens' => 1500, 'system' => $system, 'tools' => outils_avec_cache(), 'messages' => $messages, 'stream' => true], $secours);
@@ -2445,6 +2569,7 @@ function claude_flux($system, $messages) {
         if ($envoye || ($code !== 429 && $code < 500 && $code !== 0)) break;   // déjà commencé à parler : on ne recommence pas
         usleep(800000 * ($essai + 1));
     }
+    if (!$envoye && !groq_prefere() && groq_cle() !== '') return groq_flux($system, $messages);   // Claude injoignable : Groq prend le relais
     return null;
 }
 
