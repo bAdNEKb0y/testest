@@ -407,8 +407,8 @@ static void tacheRappels(void *) {
       }
     }
     if (rafraichirAgenda) { rafraichirAgenda = false; dernier = 0; }
-    if (reseau::connecte() && R.serveur.length() && R.code.length() && (!dernier || millis() - dernier > 60000)) {
-      dernier = millis();
+    if (reseau::connecte() && R.serveur.length() && R.code.length() && (!dernier || millis() - dernier > 180000)) {
+      dernier = millis();   // toutes les 3 min (moins de trafic Wi-Fi) ; tout de suite si l'agenda vient de changer
       Tampon t;
       if (relais("agenda", "GET", nullptr, nullptr, 0, t, 15000) == 200) {
         JsonDocument d;
