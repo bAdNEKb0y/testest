@@ -22,6 +22,10 @@
 #include "http.h"
 #include <JPEGDEC.h>
 #include <Preferences.h>
+#include <esp_attr.h>
+#if __has_include("esp_core_dump.h")
+#include "esp_core_dump.h"
+#endif
 
 static Arduino_ESP32QSPI *bus = new Arduino_ESP32QSPI(LCD_CS, LCD_SCLK, LCD_SDIO0, LCD_SDIO1, LCD_SDIO2, LCD_SDIO3);
 static Arduino_CO5300 *ecran = new Arduino_CO5300(bus, LCD_RESET, 0, ECRAN, ECRAN, 6, 0, 0, 0);
@@ -62,6 +66,8 @@ static bool tactileOk = false, imuOk = false, pmuOk = false;
 
 static uint32_t derniereActivite = 0;
 static uint32_t nbDemarrages = 0, nbPlantages = 0; static int dernierPlantage = 0;   // carnet des démarrages (setup)
+RTC_NOINIT_ATTR static uint32_t etapeBoucle;   // où en était la boucle : survit à un plantage, pour savoir où chercher
+static String detailPlantage;                  // tâche + adresses du dernier plantage (gardé en mémoire)
 static int luminositeActuelle = -1;
 static bool ecranEteint = false, veilleForcee = false;
 // mode école : écran éteint, aucun son, le toucher ne fait rien ; appui long 3 s sur BOOT pour sortir
@@ -799,6 +805,7 @@ String etatAppareil() {
   d["cerveau"] = R.serveur.length() && R.code.length() ? cerveau::dernierEtat() : String("pas réglé");
   d["version"] = NEXXUS_VERSION " (" __DATE__ " " __TIME__ ")";
   d["demarrages"] = nbDemarrages; d["imprevus"] = nbPlantages; d["dernier_imprevu"] = dernierPlantage;
+  if (detailPlantage.length()) d["plantage"] = detailPlantage;
   d["bluetooth"] = R.nom + (ble::connecte() ? " (connecté)" : "");
   d["config"] = reseau::enConfiguration();
   d["serveur"] = R.serveur; d["code_regle"] = R.code.length() > 0;
@@ -967,8 +974,24 @@ void setup() {
   {   // carnet des démarrages : combien, et pourquoi le dernier (visible dans « mes infos » et sur la page)
     Preferences pr; pr.begin("diag", false);
     nbDemarrages = pr.getUInt("n", 0) + 1; pr.putUInt("n", nbDemarrages);
-    if (raisonRedemarrage.length()) { nbPlantages = pr.getUInt("p", 0) + 1; pr.putUInt("p", nbPlantages); pr.putInt("r", (int)esp_reset_reason()); }
-    else nbPlantages = pr.getUInt("p", 0);
+    if (raisonRedemarrage.length()) {
+      nbPlantages = pr.getUInt("p", 0) + 1; pr.putUInt("p", nbPlantages); pr.putInt("r", (int)esp_reset_reason());
+      String d = "étape " + String(etapeBoucle < 100 ? etapeBoucle : 0);
+#if defined(CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH) && CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH && defined(CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF)
+      esp_core_dump_summary_t *cs = (esp_core_dump_summary_t *)calloc(1, sizeof(esp_core_dump_summary_t));
+      if (cs && esp_core_dump_get_summary(cs) == ESP_OK) {
+        char b[24];
+        d += " · tâche " + String(cs->exc_task);
+        snprintf(b, sizeof b, " · pc 0x%08lx", (unsigned long)cs->exc_pc); d += b;
+        for (int i = 0; i < (int)cs->exc_bt_info.depth && i < 8; i++) { snprintf(b, sizeof b, " 0x%08lx", (unsigned long)cs->exc_bt_info.bt[i]); d += b; }
+        esp_core_dump_image_erase();
+      }
+      free(cs);
+#endif
+      pr.putString("d", d);
+    } else nbPlantages = pr.getUInt("p", 0);
+    detailPlantage = pr.getString("d", "");
+    Serial.printf("[démarrage] n°%u, %u imprévus, dernier : %s\n", (unsigned)nbDemarrages, (unsigned)nbPlantages, detailPlantage.c_str());
     dernierPlantage = pr.getInt("r", 0);
     pr.end();
   }
@@ -1179,6 +1202,7 @@ void loop() {
     if (raisonRedemarrage.length()) ui::sousTitre(raisonRedemarrage, 8000);
   }
 
+  etapeBoucle = 1;
   // --- réseau : installation, connexion
   if (majReseau) {
     majReseau = false;
@@ -1224,6 +1248,7 @@ void loop() {
     }
   }
 
+  etapeBoucle = 2;
   // --- toucher
   // le toucher est lu à part, toutes les 8 ms (tacheTactile) : ici on prend juste le dernier état
   int16_t tx[2] = {0, 0}, ty[2] = {0, 0};
@@ -1260,6 +1285,7 @@ void loop() {
   if (!presse) appuiAvaleEnCours = false;
   if (presse) derniereActivite = m;
 
+  etapeBoucle = 3;
   // --- bouton BOOT : clic = parler, double-clic = changer de personnalité, appui long (1,5 s) = mes infos
   static bool bootLongFait = false;
   static uint32_t clicEnAttente = 0;
@@ -1286,7 +1312,8 @@ void loop() {
   if (clicEnAttente && !boot && m - clicEnAttente >= 380) { clicEnAttente = 0; allumerEcran(); sonnerie = false; cerveau::parler(); }
   bootAvant = boot;
 
-  // --- bouton PWR : appui court = veille / réveil (appui long 6 s = éteindre, géré par la puce d'alimentation)
+  etapeBoucle = 4;
+  // --- bouton PWR : appui court = rallume l'écran (appui long 6 s = éteindre, géré par la puce d'alimentation)
   static uint32_t dernierPwr = 0;
   if (pmuOk && m - dernierPwr > 100) {
     dernierPwr = m;
@@ -1300,6 +1327,7 @@ void loop() {
     pmu.clearIrqStatus();
   }
 
+  etapeBoucle = 5;
   // --- capteurs : secousse
   if (imuOk && m - dernierCapteur > 40) {
     dernierCapteur = m;
@@ -1342,6 +1370,7 @@ void loop() {
     }
   }
 
+  etapeBoucle = 6;
   // --- minuteurs
   {
     xSemaphoreTake(verrouMin, portMAX_DELAY);
@@ -1364,6 +1393,7 @@ void loop() {
     }
   }
 
+  etapeBoucle = 7;
   // --- rappels arrivés à l'heure
   static uint32_t derniereVerifRappels = 0;
   if (m - derniereVerifRappels > 1000) {
@@ -1441,6 +1471,7 @@ void loop() {
     }
   }
 
+  etapeBoucle = 8;
   // --- nuit, veille et luminosité
   bool nuit = estLaNuit();
   if (nuit != nuitAvant) { nuitAvant = nuit; luminositeActuelle = -1; }   // la nuit : l'écran est juste plus doux (plus de veille)
@@ -1464,6 +1495,7 @@ void loop() {
   (void)inactif;
   if (lampe) lum = lampe && nuit ? 120 : 255;   // la lampe éclaire vraiment (un peu moins la nuit)
   // le jour, l'écran s'éteint 30 min après la veille ; la nuit, il reste une petite horloge
+  etapeBoucle = 9;
   // --- mode école : on entre et on sort aux bons moments
   static uint32_t dernierEcole = 0;
   if (m - dernierEcole > 1000) {
@@ -1507,6 +1539,7 @@ void loop() {
     lumVoulue = luminositeActuelle;
   }
 
+  etapeBoucle = 10;
   // --- port série : mêmes commandes que le Bluetooth (pratique pour tester)
   while (Serial.available()) {
     char ch = Serial.read();
@@ -1517,6 +1550,7 @@ void loop() {
   ui::musique(audio::radioActive());
   if (reveilActif) derniereActivite = m;
 
+  etapeBoucle = 11;
   // --- dessin
   if (!ecranEteint) {
     ui::dessiner(m);                                   // dessine dans le tampon libre

@@ -28,6 +28,7 @@ static WiFiMulti multi;
 static volatile bool apActif = false, relancer = false, essaiForce = false;
 static String apNom, apMdp;
 static bool apOuvert = false;
+static volatile uint8_t evenementAP = 0;   // posé par le rappel Wi-Fi, affiché par la tâche réseau
 static uint32_t connecteDepuis = 0;
 
 bool reseau::connecte() { return WiFi.status() == WL_CONNECTED; }
@@ -281,11 +282,13 @@ static void chargerReseaux() {
 static void tacheReseau(void *) {
   WiFi.persistent(false);
   // ce qui se passe avec le téléphone, dit à l'écran : on voit tout de suite où ça bloque
+  // ATTENTION : ce rappel tourne dans la petite tâche d'événements du Wi-Fi (pile de 4 Ko). Afficher du texte d'ici
+  // la faisait déborder → plantage (« Oups, j'ai dû redémarrer »). On note juste l'événement ; la tâche réseau l'affiche.
   WiFi.onEvent([](WiFiEvent_t e, WiFiEventInfo_t) {
     if (!apActif) return;
-    if (e == ARDUINO_EVENT_WIFI_AP_STACONNECTED) { Serial.println("[wifi] un téléphone se connecte"); ui::sousTitre("Téléphone connecté au Wi-Fi " + apNom + "…", 4000); }
-    else if (e == ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED) { Serial.println("[wifi] adresse donnée au téléphone"); ui::sousTitre("C'est bon ! Ouvre 192.168.4.1 si la page ne s'ouvre pas.", 8000); }
-    else if (e == ARDUINO_EVENT_WIFI_AP_STADISCONNECTED) { Serial.println("[wifi] téléphone déconnecté"); ui::sousTitre("Téléphone déconnecté du boîtier.", 3000); }
+    if (e == ARDUINO_EVENT_WIFI_AP_STACONNECTED) evenementAP = 1;
+    else if (e == ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED) evenementAP = 2;
+    else if (e == ARDUINO_EVENT_WIFI_AP_STADISCONNECTED) evenementAP = 3;
   });
   WiFi.setHostname("komi");
   WiFi.mode(WIFI_STA);
@@ -297,6 +300,12 @@ static void tacheReseau(void *) {
   uint32_t essai = 0, perduDepuis = millis(), apFermeA = 0;
   if (R.reseaux.empty()) ouvrirAP();
   while (true) {
+    if (evenementAP) {
+      uint8_t e = evenementAP; evenementAP = 0;
+      if (e == 1) { Serial.println("[wifi] un téléphone se connecte"); ui::sousTitre("Téléphone connecté au Wi-Fi " + apNom + "…", 4000); }
+      else if (e == 2) { Serial.println("[wifi] adresse donnée au téléphone"); ui::sousTitre("C'est bon ! Ouvre 192.168.4.1 si la page ne s'ouvre pas.", 8000); }
+      else if (e == 3) { Serial.println("[wifi] téléphone déconnecté"); ui::sousTitre("Téléphone déconnecté du boîtier.", 3000); }
+    }
     if (relancer) { relancer = false; chargerReseaux(); WiFi.disconnect(false); essai = 0; essaiForce = true; }
     if (WiFi.status() != WL_CONNECTED) {
       connecteDepuis = 0;

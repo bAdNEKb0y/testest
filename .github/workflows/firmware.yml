@@ -36,6 +36,7 @@ jobs:
           cp build.log out/ 2>/dev/null || true
           cp appareil/.pio/build/nexxus/firmware.bin out/komi-maj.bin 2>/dev/null || true
           cp appareil/.pio/build/nexxus/komi-complet.bin out/ 2>/dev/null || true
+          cp appareil/.pio/build/nexxus/firmware.elf out/komi.elf 2>/dev/null || true
           echo "${{ github.sha }} ${{ job.status }}" > out/STATUS
           cd out && git init -q && git checkout -q -b firmware && git add -A
           git -c user.name=ci -c user.email=ci@nexxus.pm commit -qm "build ${{ github.sha }} ${{ job.status }}"
