@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Configurer Komi par câble</title>
+<style>
+  :root { --fond:#08090b; --carte:#12161a; --ligne:#262f35; --texte:#eef3f5; --doux:#9fb0b8; --accent:#35e0ff; --vert:#3ddc84; --orange:#ff9f43; --rouge:#ff6b6b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--fond); color:var(--texte); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:28px 18px 60px; }
+  h1 { font-size:28px; margin:0 0 4px; }
+  .sous { color:var(--doux); margin:0 0 24px; }
+  section { background:var(--carte); border:1px solid var(--ligne); border-radius:18px; padding:20px; margin:0 0 16px; }
+  section.off { opacity:.45; pointer-events:none; }
+  h2 { font-size:18px; margin:0 0 10px; display:flex; gap:10px; align-items:center; }
+  .num { width:28px; height:28px; border-radius:50%; background:var(--accent); color:#001318; display:inline-grid; place-items:center; font-size:15px; font-weight:700; flex:none; }
+  p { margin:6px 0; }
+  .note { color:var(--doux); font-size:14px; }
+  button { font:inherit; font-weight:600; border:0; border-radius:12px; padding:11px 18px; background:var(--accent); color:#001318; cursor:pointer; }
+  button.second { background:#22303a; color:var(--texte); }
+  button:disabled { opacity:.5; cursor:default; }
+  label { display:block; font-size:14px; color:var(--doux); margin:12px 0 4px; }
+  input, select { width:100%; font:inherit; color:var(--texte); background:#0c1013; border:1px solid var(--ligne); border-radius:10px; padding:10px 12px; }
+  .rangee { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:12px; }
+  .rangee > input { flex:1; min-width:200px; }
+  .etat { display:grid; grid-template-columns:auto 1fr; gap:4px 14px; font-size:15px; }
+  .etat b { color:var(--doux); font-weight:500; }
+  .msg { margin-top:12px; padding:10px 14px; border-radius:10px; background:#0c1013; border:1px solid var(--ligne); display:none; }
+  .msg.ok { display:block; border-color:#1f6b45; color:var(--vert); }
+  .msg.err { display:block; border-color:#7a3030; color:var(--rouge); }
+  .msg.info { display:block; color:var(--doux); }
+  pre { background:#05070a; border:1px solid var(--ligne); border-radius:10px; padding:10px; height:180px; overflow:auto; font-size:12px; color:#9fb0b8; white-space:pre-wrap; margin:10px 0 0; }
+  details summary { cursor:pointer; color:var(--doux); }
+  #pasSupporte { display:none; border-color:#7a3030; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Configurer Komi par câble</h1>
+  <p class="sous">Pas besoin du Wi-Fi du boîtier : tout passe par le câble USB, depuis Chrome ou Edge sur un ordinateur.</p>
+
+  <section id="pasSupporte">
+    <h2>Ce navigateur ne sait pas parler au boîtier</h2>
+    <p>Ouvre ce fichier avec <b>Google Chrome</b> ou <b>Microsoft Edge</b>, sur un ordinateur (Windows, Mac ou Linux). Safari, Firefox et les téléphones ne savent pas le faire.</p>
+  </section>
+
+  <section id="s1">
+    <h2><span class="num">1</span> Branche Komi</h2>
+    <p>Branche le boîtier à l'ordinateur avec un câble USB-C qui fait passer les données, attends qu'il s'allume, puis clique :</p>
+    <div class="rangee"><button id="brancher">Se connecter au boîtier</button><span id="etatLien" class="note"></span></div>
+    <p class="note">Dans la liste, choisis « USB JTAG/serial debug unit » ou « USB Serial ». Le boîtier peut redémarrer une fois : c'est normal.</p>
+    <div class="etat" id="infos" style="margin-top:12px"></div>
+  </section>
+
+  <section id="s2" class="off">
+    <h2><span class="num">2</span> Choisis ta box</h2>
+    <div class="rangee"><button class="second" id="chercher">Chercher les Wi-Fi autour</button><span id="etatScan" class="note"></span></div>
+    <label for="ssid">Nom du Wi-Fi</label>
+    <select id="liste" style="display:none"></select>
+    <input id="ssid" placeholder="Livebox-1234" autocomplete="off" spellcheck="false">
+    <label for="mdp">Mot de passe du Wi-Fi</label>
+    <div class="rangee" style="margin-top:0"><input id="mdp" type="password" placeholder="mot de passe de ta box" autocomplete="off" spellcheck="false"><button class="second" id="voir" type="button">Voir</button></div>
+    <p class="note">Le boîtier ne capte que le Wi-Fi 2,4 GHz. Si ta box a deux réseaux, prends celui qui n'a pas « 5G » dans le nom.</p>
+    <div class="rangee"><button id="connecter">Connecter Komi à ce Wi-Fi</button></div>
+    <div class="msg" id="msgWifi"></div>
+  </section>
+
+  <section id="s3" class="off">
+    <h2><span class="num">3</span> Le cerveau (relais)</h2>
+    <p class="note">L'adresse de ton relais et le code appareil, les mêmes que dans Vercel (variable CODE_APPAREIL).</p>
+    <label for="serveur">Adresse du relais</label>
+    <input id="serveur" value="https://testest-relais-vercel.vercel.app/relay.php" spellcheck="false">
+    <label for="code">Code appareil (12 caractères ou plus)</label>
+    <div class="rangee" style="margin-top:0"><input id="code" placeholder="le même que CODE_APPAREIL sur Vercel" spellcheck="false" autocomplete="off"><button class="second" id="creer" type="button">Créer</button></div>
+    <div class="rangee"><button id="envoyerRelais">Enregistrer</button></div>
+    <div class="msg" id="msgRelais"></div>
+  </section>
+
+  <details>
+    <summary>Ce que dit le boîtier (pour m'aider à trouver un bug)</summary>
+    <pre id="journal"></pre>
+    <div class="rangee"><button class="second" id="copier">Copier le journal</button></div>
+  </details>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let port = null, ecrivain = null, attente = null, tampon = '';
+const journal = [];
+
+function noter(l) {
+  journal.push(l); if (journal.length > 400) journal.shift();
+  const j = $('journal'); j.textContent = journal.join('\n'); j.scrollTop = j.scrollHeight;
+}
+function message(id, texte, sorte) { const m = $(id); m.textContent = texte; m.className = 'msg ' + sorte; }
+const pause = ms => new Promise(r => setTimeout(r, ms));
+
+if (!('serial' in navigator)) { $('pasSupporte').style.display = 'block'; $('s1').classList.add('off'); }
+
+// envoie une commande, attend la réponse « => … »
+async function commande(texte, delai = 8000) {
+  if (!ecrivain) throw new Error('pas branché');
+  if (attente) await attente.promesse.catch(() => {});
+  let resoudre, rejeter;
+  const promesse = new Promise((a, b) => { resoudre = a; rejeter = b; });
+  const minuteur = setTimeout(() => { attente = null; rejeter(new Error('pas de réponse')); }, delai);
+  attente = { promesse, resoudre: r => { clearTimeout(minuteur); attente = null; resoudre(r); } };
+  noter('» ' + texte.replace(/;.*/, ';••••••'));
+  await ecrivain.write(new TextEncoder().encode(texte + '\n'));
+  return promesse;
+}
+
+async function lire() {
+  const decodeur = new TextDecoderStream();
+  port.readable.pipeTo(decodeur.writable).catch(() => {});
+  const lecteur = decodeur.readable.getReader();
+  try {
+    while (true) {
+      const { value, done } = await lecteur.read();
+      if (done) break;
+      tampon += value;
+      let i;
+      while ((i = tampon.search(/\r?\n/)) >= 0) {
+        const ligne = tampon.slice(0, i); tampon = tampon.slice(i + 1).replace(/^\n/, '');
+        if (!ligne.trim()) continue;
+        if (ligne.startsWith('=> ')) { noter(ligne); if (attente) attente.resoudre(ligne.slice(3)); }
+        else noter(ligne);
+      }
+    }
+  } catch (e) { noter('(lecture arrêtée : ' + e.message + ')'); }
+  $('etatLien').textContent = 'Déconnecté. Rebranche puis clique à nouveau.';
+  ecrivain = null; ['s2', 's3'].forEach(s => $(s).classList.add('off'));
+}
+
+async function etat() {
+  const r = await commande('etat');
+  const e = JSON.parse(r);
+  const lignes = [['Version', e.version], ['Wi-Fi', e.wifi], ['Adresse', e.ip || '—'], ['Cerveau', e.cerveau], ['Démarrages', (e.demarrages ?? '?') + (e.imprevus ? ' · ' + e.imprevus + ' imprévus (code ' + e.dernier_imprevu + ')' : '')]];
+  $('infos').innerHTML = '';
+  for (const [k, v] of lignes) { const b = document.createElement('b'); b.textContent = k; const s = document.createElement('span'); s.textContent = v ?? '—'; $('infos').append(b, s); }
+  if (e.serveur) $('serveur').value = e.serveur;
+  return e;
+}
+
+$('brancher').onclick = async () => {
+  try {
+    port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303a }] }).catch(() => navigator.serial.requestPort());
+    await port.open({ baudRate: 115200 });
+    ecrivain = port.writable.getWriter();
+    $('etatLien').textContent = 'Branché, je lui parle…';
+    lire();
+    let e = null;
+    for (let i = 0; i < 12 && !e; i++) { try { e = await etat(); } catch (_) { await pause(1500); } }   // s'il vient de redémarrer, on attend qu'il réponde
+    if (!e) { $('etatLien').textContent = 'Il ne répond pas. Débranche, rebranche, attends 10 secondes puis recommence.'; return; }
+    $('etatLien').textContent = 'Connecté ✓';
+    ['s2', 's3'].forEach(s => $(s).classList.remove('off'));
+  } catch (err) { if (err.name !== 'NotFoundError') $('etatLien').textContent = 'Erreur : ' + err.message; }
+};
+
+$('chercher').onclick = async () => {
+  $('etatScan').textContent = 'Recherche… (quelques secondes)';
+  try {
+    const liste = JSON.parse(await commande('scan', 15000));
+    const vus = new Map();
+    for (const r of liste) if (!vus.has(r.ssid) || vus.get(r.ssid).rssi < r.rssi) vus.set(r.ssid, r);
+    const tri = [...vus.values()].sort((a, b) => b.rssi - a.rssi);
+    const sel = $('liste'); sel.innerHTML = '';
+    const vide = document.createElement('option'); vide.textContent = '— choisis ton Wi-Fi —'; vide.value = ''; sel.append(vide);
+    for (const r of tri) {
+      const o = document.createElement('option'); o.value = r.ssid;
+      o.textContent = r.ssid + (r.rssi > -60 ? '  ▂▄▆' : r.rssi > -75 ? '  ▂▄' : '  ▂') + (r.securise ? '' : '  (ouvert)');
+      sel.append(o);
+    }
+    sel.style.display = tri.length ? 'block' : 'none';
+    $('etatScan').textContent = tri.length ? tri.length + ' Wi-Fi trouvés' : 'Aucun Wi-Fi 2,4 GHz trouvé près du boîtier';
+  } catch (e) { $('etatScan').textContent = 'Erreur : ' + e.message; }
+};
+$('liste').onchange = () => { if ($('liste').value) { $('ssid').value = $('liste').value; $('mdp').focus(); } };
+$('voir').onclick = () => { const m = $('mdp'); m.type = m.type === 'password' ? 'text' : 'password'; $('voir').textContent = m.type === 'password' ? 'Voir' : 'Cacher'; };
+
+$('connecter').onclick = async () => {
+  const ssid = $('ssid').value.trim(), mdp = $('mdp').value;
+  if (!ssid) return message('msgWifi', 'Écris le nom du Wi-Fi (ou choisis-le dans la liste).', 'err');
+  if (mdp && mdp.length < 8) return message('msgWifi', 'Un mot de passe Wi-Fi fait au moins 8 caractères.', 'err');
+  $('connecter').disabled = true;
+  try {
+    const r = await commande('wifi ' + ssid + ';' + mdp);
+    message('msgWifi', r + ' Patiente…', 'info');
+    for (let i = 0; i < 20; i++) {
+      await pause(2000);
+      let e; try { e = await etat(); } catch (_) { continue; }
+      if (e.ip) { message('msgWifi', '✓ Connecté à « ' + ssid + ' » (adresse ' + e.ip + '). Tu peux ouvrir http://komi.local sur ce Wi-Fi.', 'ok'); return; }
+      if (e.wifi_erreur && i >= 4) { message('msgWifi', e.wifi_erreur, 'err'); return; }
+    }
+    message('msgWifi', 'Toujours pas connecté au bout de 40 secondes. Vérifie le nom, le mot de passe, et que le Wi-Fi est bien en 2,4 GHz.', 'err');
+  } catch (e) { message('msgWifi', 'Erreur : ' + e.message, 'err'); }
+  finally { $('connecter').disabled = false; }
+};
+
+$('creer').onclick = () => {
+  const a = 'abcdefghjkmnpqrstuvwxyz23456789', t = crypto.getRandomValues(new Uint8Array(16));
+  $('code').value = [...t].map(x => a[x % a.length]).join('');
+};
+$('envoyerRelais').onclick = async () => {
+  const s = $('serveur').value.trim(), c = $('code').value.trim();
+  if (!/^https?:\/\//.test(s)) return message('msgRelais', 'L\'adresse doit commencer par https://', 'err');
+  if (c.length < 12) return message('msgRelais', 'Le code appareil doit faire au moins 12 caractères (le même que CODE_APPAREIL sur Vercel).', 'err');
+  try {
+    await commande('serveur ' + s);
+    await commande('codeappareil ' + c);
+    const e = await etat();
+    message('msgRelais', '✓ Enregistré. Cerveau : ' + (e.cerveau || '—') + '. Mets exactement le même code dans CODE_APPAREIL sur Vercel.', 'ok');
+  } catch (e) { message('msgRelais', 'Erreur : ' + e.message, 'err'); }
+};
+$('copier').onclick = () => navigator.clipboard.writeText(journal.join('\n')).then(() => { $('copier').textContent = 'Copié ✓'; setTimeout(() => $('copier').textContent = 'Copier le journal', 1500); });
+</script>
+</body>
+</html>

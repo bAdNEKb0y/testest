@@ -521,7 +521,7 @@ static int16_t calX[3], calY[3];
 // ------------------------------------------------------------------ toucher lu à part, souvent : aucun toucher court n'est raté, même quand l'image est lente
 static portMUX_TYPE muxTactile = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool tPresse = false, tVu = false, tManque = false;
-static volatile int16_t tX = 0, tY = 0, tManqueX = 0, tManqueY = 0;
+static volatile int16_t tX = 0, tY = 0, tManqueX = 0, tManqueY = 0, tDebX = 0, tDebY = 0, tManqueDebX = 0, tManqueDebY = 0;
 static void tacheTactile(void *) {
   uint32_t dernierContact = 0;
   while (true) {
@@ -531,11 +531,11 @@ static void tacheTactile(void *) {
     portENTER_CRITICAL(&muxTactile);
     if (p) {
       tX = constrain(x[0], 0, ECRAN - 1); tY = constrain(y[0], 0, ECRAN - 1);
-      if (!tPresse) { tPresse = true; tVu = false; }
+      if (!tPresse) { tPresse = true; tVu = false; tDebX = tX; tDebY = tY; }
       dernierContact = millis();
     } else if (tPresse && millis() - dernierContact > 90) {   // la puce « perd » parfois le doigt quelques lectures pendant un glissé : il faut 90 ms sans contact pour lâcher
       tPresse = false;
-      if (!tVu) { tManque = true; tManqueX = tX; tManqueY = tY; }
+      if (!tVu) { tManque = true; tManqueX = tX; tManqueY = tY; tManqueDebX = tDebX; tManqueDebY = tDebY; }
     }
     portEXIT_CRITICAL(&muxTactile);
     vTaskDelay(pdMS_TO_TICKS(8));
@@ -580,7 +580,7 @@ static void carteConfig() {
   p.push_back(bloc(B_TEXTE, mdp.length() ? "Scanne le code avec l'appareil photo, ou choisis " + reseau::nomAP() + " dans le Wi-Fi du téléphone et tape le mot de passe (sans l'espace)."
                                          : "Scanne le code avec l'appareil photo, ou choisis " + reseau::nomAP() + " dans le Wi-Fi du téléphone : il n'y a pas de mot de passe."));
   p.push_back(bloc(B_TEXTE, "La page de réglages s'ouvre toute seule. Sinon, va sur 192.168.4.1 et ajoute ton Wi-Fi."));
-  p.push_back(bloc(B_TEXTE, "Ça ne marche toujours pas ? Avec une appli Bluetooth (Serial Bluetooth Terminal, Bluefruit Connect), connecte-toi à « Komi », envoie « code » suivi du code affiché, puis : wifi NomDeTaBox;motdepasse"));
+  p.push_back(bloc(B_TEXTE, "Ça ne marche pas ? Branche-moi à un ordinateur et ouvre la page « configurer-komi » dans Chrome : tout se règle par le câble."));
   c->pages.push_back(p);
   ui::montrerCarte(c);
 }
@@ -801,6 +801,7 @@ String etatAppareil() {
   d["demarrages"] = nbDemarrages; d["imprevus"] = nbPlantages; d["dernier_imprevu"] = dernierPlantage;
   d["bluetooth"] = R.nom + (ble::connecte() ? " (connecté)" : "");
   d["config"] = reseau::enConfiguration();
+  d["serveur"] = R.serveur; d["code_regle"] = R.code.length() > 0;
   if (reseau::erreurWifi().length()) d["wifi_erreur"] = reseau::erreurWifi();
   d["redemarrage"] = (int)esp_reset_reason();
   String s;
@@ -863,6 +864,17 @@ String executerCommande(const String &brute) {
   if (bas.startsWith("serveur ")) { R.serveur = apres(8); sauverReglages(); return "Serveur réglé."; }
   if (bas.startsWith("codeappareil ")) { R.code = apres(13); sauverReglages(); return "Code appareil réglé."; }
   if (bas == "etat" || bas == "état") return etatAppareil();
+  if (bas == "scan") {
+    int n = WiFi.scanNetworks(false, false);
+    JsonDocument d; JsonArray a = d.to<JsonArray>();
+    for (int i = 0; i < n && i < 25; i++) {
+      if (!WiFi.SSID(i).length()) continue;
+      JsonObject o = a.add<JsonObject>();
+      o["ssid"] = WiFi.SSID(i); o["rssi"] = WiFi.RSSI(i); o["securise"] = WiFi.encryptionType(i) != WIFI_AUTH_OPEN; o["canal"] = WiFi.channel(i);
+    }
+    WiFi.scanDelete();
+    String s; serializeJson(d, s); return s;
+  }
   if (bas == "ip") return reseau::ip().length() ? reseau::ip() : "pas connecté";
   if (bas == "redemarre" || bas == "redémarre") { delay(300); ESP.restart(); }
   // sinon, c'est une question
@@ -1217,9 +1229,15 @@ void loop() {
   int16_t tx[2] = {0, 0}, ty[2] = {0, 0};
   bool presse = false;
   static int16_t brutX = 0, brutY = 0;
+  // geste entier arrivé entre deux images : on le rejoue sur deux images (départ puis arrivée), pour qu'un glissé reste un glissé
+  static int8_t rejeu = 0; static int16_t rejeuX = 0, rejeuY = 0;
   portENTER_CRITICAL(&muxTactile);
-  if (tPresse) { presse = true; brutX = tX; brutY = tY; tVu = true; }
-  else if (tManque) { presse = true; brutX = tManqueX; brutY = tManqueY; tManque = false; }   // toucher très court, arrivé entre deux images : on le rejoue
+  if (rejeu == 1) { presse = true; brutX = rejeuX; brutY = rejeuY; rejeu = 0; }
+  else if (tPresse) { presse = true; brutX = tX; brutY = tY; tVu = true; }
+  else if (tManque) {
+    presse = true; brutX = tManqueDebX; brutY = tManqueDebY; tManque = false;
+    if (abs(tManqueX - tManqueDebX) + abs(tManqueY - tManqueDebY) > 20) { rejeu = 1; rejeuX = tManqueX; rejeuY = tManqueY; }
+  }
   portEXIT_CRITICAL(&muxTactile);
   if (presse) { tx[0] = brutX; ty[0] = brutY; transformerToucher(tx[0], ty[0], R.sensToucher); }
   if (ecoleActif) presse = false;   // mode école : le toucher ne fait rien
@@ -1275,9 +1293,9 @@ void loop() {
     pmu.getIrqStatus();
     // les 5 premières secondes, l'appui qui a allumé la carte ne compte pas (sinon elle se met en veille dès le départ)
     if (pmu.isPekeyShortPressIrq() && m - debutBoucle > 5000) {
-      if (ecranEteint || ui::enVeille()) allumerEcran();
-      else if (installationWifi()) { allumerEcran(); carteConfig(); ui::sousTitre("Je reste allumé pendant l'installation du Wi-Fi.", 3500); }
-      else { cerveau::taire(); ui::fermerCarte(); ui::applis(false); ui::modeVeille(true); veilleForcee = true; ui::sousTitre("Veille (bouton PWR) · touche-moi pour me réveiller", 2500); }
+      // le bouton PWR ne met plus en veille : il réveille seulement l'écran (et arrête une sonnerie)
+      allumerEcran();
+      if (sonnerie) { sonnerie = false; cerveau::taire(); }
     }
     pmu.clearIrqStatus();
   }
@@ -1425,7 +1443,7 @@ void loop() {
 
   // --- nuit, veille et luminosité
   bool nuit = estLaNuit();
-  if (nuit != nuitAvant) { nuitAvant = nuit; ui::humeur(nuit ? H_DORT : H_NEUTRE); luminositeActuelle = -1; }
+  if (nuit != nuitAvant) { nuitAvant = nuit; luminositeActuelle = -1; }   // la nuit : l'écran est juste plus doux (plus de veille)
   bool actif = cerveau::occupe() || sonnerie || ui::activiteActuelle() != A_REPOS || reseau::enConfiguration();
   if (actif) derniereActivite = m;
   // derniereActivite peut avoir été mise à jour (millis()) APRÈS le début de ce tour : sans ce garde-fou, m - derniereActivite
@@ -1436,13 +1454,14 @@ void loop() {
   bool lampe = typeOuvert == "lampe";
   if (lampe || (typeOuvert == "metronome" && ui::metroMarche) || typeOuvert == "accordeur" || typeOuvert == "radar" || typeOuvert == "snake" || ui::pomoMarche) derniereActivite = m;
   if (ui::applisOuvertes() || m - debutBoucle < 60000) derniereActivite = m;   // grille d'applis ouverte, ou première minute : pas de veille
-  // veille : grande heure, météo et petits yeux, écran plus sombre
-  if (installationWifi()) veilleForcee = false;   // jamais de veille pendant l'installation du Wi-Fi
-  bool enVeille = !installationWifi() && (veilleForcee || (R.veille > 0 && inactif > (uint32_t)R.veille * 60000) || (nuit && inactif > 30000));
+  // PLUS DE VEILLE AUTOMATIQUE : le boîtier reste toujours éveillé. Seuls l'aperçu du cadran (appli « Cadrans »)
+  // et le mode école (si tu l'actives) affichent l'écran d'horloge.
+  if (installationWifi()) veilleForcee = false;
+  bool enVeille = veilleForcee || ecoleActif;
   if (enVeille != ui::enVeille() && !ui::carteOuverte() && !(enVeille && ui::applisOuvertes())) ui::modeVeille(enVeille);
-  if (nuit && inactif > 30000) lum = 10;
-  else if (nuit) lum = std::min(R.luminosite, 60);
+  if (nuit) lum = std::min(R.luminosite, 60);
   else if (enVeille) lum = std::min(lum, 70);
+  (void)inactif;
   if (lampe) lum = lampe && nuit ? 120 : 255;   // la lampe éclaire vraiment (un peu moins la nuit)
   // le jour, l'écran s'éteint 30 min après la veille ; la nuit, il reste une petite horloge
   // --- mode école : on entre et on sort aux bons moments
@@ -1479,7 +1498,7 @@ void loop() {
     }
     if (ecoleActif) { sonnerie = false; reveilActif = false; }
   }
-  bool eteindre = (R.veille > 0 && inactif > (uint32_t)(R.veille + 30) * 60000 && !nuit) || ecoleActif;
+  bool eteindre = ecoleActif;   // l'écran ne s'éteint plus tout seul (seulement en mode école, si tu l'actives)
   if (eteindre && !ecranEteint) { doitEteindre = true; ecranEteint = true; }
   if (!ecranEteint && lum != luminositeActuelle && reveilFait) {
     // transition douce
@@ -1491,7 +1510,7 @@ void loop() {
   // --- port série : mêmes commandes que le Bluetooth (pratique pour tester)
   while (Serial.available()) {
     char ch = Serial.read();
-    if (ch == '\n' || ch == '\r') { if (ligneSerie.length()) { Serial.println(executerCommande(ligneSerie)); ligneSerie = ""; } }
+    if (ch == '\n' || ch == '\r') { if (ligneSerie.length()) { String r = executerCommande(ligneSerie); Serial.print("=> "); Serial.println(r); ligneSerie = ""; } }
     else if (ligneSerie.length() < 300) ligneSerie += ch;
   }
 

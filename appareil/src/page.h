@@ -65,7 +65,7 @@ button.second{background:#1a222d;color:var(--t)}button.danger{background:#2a1416
 <label>Forme des yeux</label><select id="forme"><option value="0">Arrondis</option><option value="1">Ronds</option><option value="2">Carrés</option><option value="3">Fins</option><option value="4">Grands</option></select>
 <label>Couleurs toutes prêtes</label><div class="puces" id="palette"></div>
 <div class="ligne"><div><label>Couleur des yeux</label><input type="color" id="couleur"></div><div><label>Luminosité <span id="vluminosite"></span></label><input type="range" id="luminosite" min="10" max="255"></div></div>
-<label>Mise en veille après (minutes, 0 = jamais)</label><input type="number" id="veille" min="0" max="120">
+<input type="hidden" id="veille">
 <label><input type="checkbox" id="nuit" style="width:auto"> Mode nuit (il dort et l'écran baisse)</label>
 <div class="ligne"><div><label>de</label><input type="number" id="nuit_debut" min="0" max="23"></div><div><label>à</label><input type="number" id="nuit_fin" min="0" max="23"></div></div>
 <label><input type="checkbox" id="sous_titres" style="width:auto"> Sous-titres quand il parle</label>
