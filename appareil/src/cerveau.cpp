@@ -29,7 +29,7 @@ void (*surAlarmesChangees)() = nullptr;
 }
 
 enum TypeDemande : uint8_t { D_ECOUTER, D_QUESTION, D_DIRE };
-struct Demande { TypeDemande t; String texte; uint32_t gen; };
+struct Demande { TypeDemande t; String texte; uint32_t gen; bool conv = false; };
 struct Son { int16_t *pcm; size_t n; String texte; uint32_t gen; };
 
 static QueueHandle_t fileDemandes, fileSons;
@@ -39,6 +39,7 @@ static std::atomic<int> sonsEnAttente{0};
 static uint32_t compteurCartes = 0;
 static String jeuSecret, etat = "prêt";
 static std::vector<std::pair<String, String>> historique;
+static volatile bool convEnCours = false;   // vraie conversation à la voix : il réécoute tout seul après chaque réponse
 
 // ------------------------------------------------------------------ parole
 static void tacheSon(void *) {
@@ -260,6 +261,7 @@ static void reflechir(const String &texte, uint32_t gen) {
   m["role"] = "user"; m["content"] = texte;
   req["appareil"] = true;
   req["style"] = R.style;
+  if (convEnCours) req["conversation"] = true;
   String titre = ui::titreCarte();
   if (titre.length()) req["fiche_ouverte"] = titre;
   if (jeuSecret.length()) req["jeu_secret"] = jeuSecret;
@@ -344,48 +346,80 @@ static void reflechir(const String &texte, uint32_t gen) {
   }
 }
 
-static void ecouterPuisReflechir(uint32_t gen) {
-  if (WiFi.status() != WL_CONNECTED) { probleme("Je n'ai pas de Wi-Fi.", gen); return; }
+// « merci », « au revoir », « c'est tout »… : il répond puis arrête de réécouter
+static bool finDeConversation(String t) {
+  t.toLowerCase();
+  t.trim();
+  if (t.length() > 45) return false;
+  static const char *fins[] = {"merci", "c'est tout", "au revoir", "bonne nuit", "à plus", "a plus", "salut", "ciao", "stop", "tais-toi",
+                               "laisse tomber", "ça ira", "ca ira", "c'est bon", "rien", "non merci", "bye", "à demain", "a demain", "fin de la conversation"};
+  for (auto f : fins) if (t.startsWith(f)) return true;
+  return false;
+}
+// attend qu'il ait fini de parler (pour ne pas s'écouter lui-même), puis un petit temps pour l'écho
+static bool attendreFinParole(uint32_t gen) {
+  uint32_t t0 = millis();
+  while ((sonsEnAttente > 0 || production) && gen == generation && millis() - t0 < 120000) vTaskDelay(pdMS_TO_TICKS(50));
+  vTaskDelay(pdMS_TO_TICKS(350));
+  return gen == generation;
+}
+// renvoie true si la conversation peut continuer (on a parlé, il a répondu, ce n'était pas un au revoir)
+static bool ecouterPuisReflechir(uint32_t gen, bool relance = false) {
+  if (WiFi.status() != WL_CONNECTED) { probleme("Je n'ai pas de Wi-Fi.", gen); return false; }
   if (!R.serveur.length() || !R.code.length()) {
     probleme("Branche mon cerveau : ouvre ma page de réglages.", gen);
     if (cerveau::surCarteLocale) cerveau::surCarteLocale("appareil");
-    return;
+    return false;
   }
   enEcoute = true;
   finEcoute = false;
   ui::activite(A_ECOUTE);
   etat = "écoute";
-  audio::bip(1046, 60, 0.18f);
+  if (relance) audio::bip(880, 40, 0.08f);   // petit signal discret : « je t'écoute encore »
+  else audio::bip(1046, 60, 0.18f);
   size_t taille = 0;
-  uint8_t *wav = audio::ecouter(taille, &finEcoute, 25000);
+  // en pleine conversation, il attend 6 s que tu reprennes la parole ; sinon il se tait gentiment
+  uint8_t *wav = audio::ecouter(taille, &finEcoute, 25000, relance ? 6000 : 8000);
   enEcoute = false;
-  if (gen != generation) { free(wav); return; }
+  if (gen != generation) { free(wav); return false; }
   if (!wav) {
     ui::activite(A_REPOS);
+    etat = "prêt";
+    if (relance) return false;   // fin naturelle de la conversation, sans message
     ui::humeur(H_PERDU, 2500);
     ui::sousTitre("Je n'ai rien entendu. Touche-moi et parle.", 3500);
-    etat = "prêt";
-    return;
+    return false;
   }
   audio::bip(784, 50, 0.12f);
   ui::activite(A_REFLECHIT);
   Tampon t;
   int code = relaisRapide("ecoute", "POST", "audio/wav", wav, taille, t, 30000);
   free(wav);
-  if (gen != generation) return;
-  if (code != 200) { probleme(messageErreur(code, t), gen); return; }
+  if (gen != generation) return false;
+  if (code != 200) { probleme(messageErreur(code, t), gen); return false; }
   JsonDocument d;
   deserializeJson(d, t.d, t.n);
   String texte = d["texte"] | "";
   texte.trim();
   if (!texte.length()) {
     ui::activite(A_REPOS);
+    if (relance) return false;   // un bruit pendant la conversation : on arrête là, sans gronder
     ui::humeur(H_PERDU, 2500);
     ui::sousTitre("Je n'ai pas compris. Tu peux répéter ?", 3500);
-    return;
+    return false;
   }
   ui::sousTitre(String("« ") + texte + " »", 5000);
   reflechir(texte, gen);
+  return !finDeConversation(texte);
+}
+// la conversation continue tant qu'on lui parle (12 échanges au plus), sans redire « Komi » ni le toucher
+static void conversation(uint32_t gen, bool continuer) {
+  for (int tour = 0; continuer && R.conversation && tour < 12; tour++) {
+    if (!attendreFinParole(gen)) break;
+    if (audio::radioActive() || cerveau::silence) break;   // il vient de lancer la musique, ou on lui a demandé le silence
+    continuer = ecouterPuisReflechir(gen, true);
+  }
+  convEnCours = false;
 }
 
 static void tacheCerveau(void *) {
@@ -394,8 +428,19 @@ static void tacheCerveau(void *) {
     if (xQueueReceive(fileDemandes, &d, portMAX_DELAY) != pdTRUE) continue;
     if (d->gen == generation) {
       switch (d->t) {
-        case D_ECOUTER: ecouterPuisReflechir(d->gen); break;
-        case D_QUESTION: ui::sousTitre(String("« ") + d->texte + " »", 4000); reflechir(d->texte, d->gen); break;
+        case D_ECOUTER: {
+          convEnCours = R.conversation;
+          bool ok = ecouterPuisReflechir(d->gen);
+          conversation(d->gen, ok);
+          break;
+        }
+        case D_QUESTION:
+          convEnCours = d->conv && R.conversation;
+          ui::sousTitre(String("« ") + d->texte + " »", 4000);
+          reflechir(d->texte, d->gen);
+          if (d->conv) conversation(d->gen, !finDeConversation(d->texte));
+          convEnCours = false;
+          break;
         case D_DIRE:
           if (!parlerTexte(d->texte, d->gen)) ui::sousTitre(d->texte, 6000);
           break;
@@ -442,7 +487,13 @@ void cerveau::parler() {
   if (enEcoute) { finEcoute = true; return; }  // toucher pendant l'écoute = j'ai fini
   envoyer(D_ECOUTER, "");
 }
-void cerveau::question(const String &texte) { if (texte.length() && !cerveau::silence) envoyer(D_QUESTION, texte); }
+void cerveau::question(const String &texte, bool conv) {
+  if (!texte.length() || cerveau::silence) return;
+  uint32_t g = ++generation;
+  coupe = true;
+  Demande *d = new Demande{D_QUESTION, texte, g, conv};
+  if (xQueueSend(fileDemandes, &d, 0) != pdTRUE) delete d;
+}
 void cerveau::dire(const String &texte) { if (texte.length() && !cerveau::silence) envoyer(D_DIRE, texte); }
 void cerveau::taire() {
   ++generation;
@@ -450,7 +501,7 @@ void cerveau::taire() {
   finEcoute = true;
   ui::activite(A_REPOS);
 }
-bool cerveau::occupe() { return enEcoute || enReflexion || production || sonsEnAttente > 0; }
+bool cerveau::occupe() { return convEnCours || enEcoute || enReflexion || production || sonsEnAttente > 0; }
 String cerveau::dernierEtat() { return etat; }
 
 String cerveau::testerServeur() {

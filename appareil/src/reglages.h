@@ -26,6 +26,7 @@ struct Reglages {
   bool sousTitres = true;
   bool sonsUi = true;         // petits sons de l'interface
   bool mainsLibres = true;    // dis « Komi » pour lui parler, sans toucher
+  bool conversation = true;   // après sa réponse, il réécoute tout seul (pas besoin de redire « Komi »)
   bool ndd = false;           // ne pas déranger (plage horaire) : ni proposition, ni sonnerie de rappel ; les réveils sonnent quand même
   int nddDebut = 12, nddFin = 14;
   int objectifPas = 6000;

@@ -711,6 +711,7 @@ static void carteTuto() {
 }
 // après une mise à jour : ce qui a changé (une seule fois)
 static const char *NOUVEAUTES[] = {
+  "Vraie conversation, sans redire « Komi »",
   "Il te laisse le temps de parler",
   "Mains libres : dis « Komi… »",
   "Voix plus fluide",
@@ -997,7 +998,7 @@ static void tacheOreille(void *) {
     reste.trim();
     derniereActivite = millis();
     sonnerie = false;
-    if (reste.length() >= 3) cerveau::question(reste);   // « Komi, quelle heure est-il ? » : il répond directement
+    if (reste.length() >= 3) cerveau::question(reste, true);   // « Komi, quelle heure est-il ? » : il répond, puis la conversation continue
     else cerveau::parler();                              // « Komi ! » : il t'écoute
     vTaskDelay(pdMS_TO_TICKS(1500));
   }

@@ -5,7 +5,7 @@
 namespace cerveau {
   void demarrer();
   void parler();                        // toucher : écouter (ou couper la parole / finir d'écouter)
-  void question(const String &texte);   // poser une question écrite (page web, Bluetooth, quiz)
+  void question(const String &texte, bool conversation = false);   // question écrite ; conversation = il réécoute ensuite (mains libres)
   void dire(const String &texte);       // juste lire un texte à voix haute
   void taire();                         // arrête tout
   bool occupe();

@@ -302,7 +302,7 @@ void audio::melodie(const int *notes, int n, int ms) {
 }
 
 // ------------------------------------------------------------------ écoute (s'arrête tout seul quand on se tait)
-uint8_t *audio::ecouter(size_t &taille, volatile bool *stop, uint32_t maxMs) {
+uint8_t *audio::ecouter(size_t &taille, volatile bool *stop, uint32_t maxMs, uint32_t attenteDebutMs) {
   taille = 0;
   const size_t maxEch = TAUX * maxMs / 1000;
   uint8_t *wav = (uint8_t *)ps_malloc(44 + maxEch * 2);
@@ -350,7 +350,7 @@ uint8_t *audio::ecouter(size_t &taille, volatile bool *stop, uint32_t maxMs) {
     if (!parle) {
       voix = rms > seuil ? voix + 1 : 0;
       if (voix >= 3) { parle = true; debutVoix = std::max(0, (int)trames - 18); silence = 0; }
-      if (trames > 50 * 8) break;  // 8 s sans rien entendre
+      if (trames > (int)(attenteDebutMs / 20)) break;  // personne ne parle
     } else {
       // Patient : il attend 1,2 s de silence avant de considérer que tu as fini. Si tu as déjà hésité
       // (pauses en cours de phrase), il t'accorde un peu plus, jusqu'à 2 s. Toucher l'écran envoie tout de suite.

@@ -12,7 +12,7 @@ namespace audio {
   void bip(int freq, int ms, float force = 0.25f);
   void melodie(const int *notes, int n, int ms);
   // Enregistre jusqu'au silence. Renvoie un WAV complet (en-tête compris) alloué en PSRAM, à libérer avec free().
-  uint8_t *ecouter(size_t &taille, volatile bool *stop, uint32_t maxMs = 12000);
+  uint8_t *ecouter(size_t &taille, volatile bool *stop, uint32_t maxMs = 12000, uint32_t attenteDebutMs = 8000);
   // Mains libres : attend qu'on parle (attenteMs au plus) et renvoie la phrase en WAV (PSRAM, à libérer), sinon nullptr.
   uint8_t *guetter(size_t &taille, uint32_t attenteMs, float sensibilite, volatile bool *stop);
   // Radio en ligne (MP3/AAC, http ou https). S'arrête toute seule dès qu'on parle ou qu'on écoute.

@@ -3236,6 +3236,12 @@ if ($a === 'ia' || $a === 'ia_flux') {
             . "- Discussion courante : une à trois phrases.\n"
             . "- Demande d'information, de recherche ou d'explication : réponse détaillée de 5 à 9 phrases, vivante, comme un présentateur "
             . "qui raconte. Dans ce cas, appelle aussi afficher_fiche avec les points clés et des recherches d'images.\n\n"
+            . ($APPAREIL && !empty($in['conversation'])
+               ? "CONVERSATION : c'est une vraie discussion à voix haute. Après ta réponse, tu écoutes de nouveau tout seul : "
+                 . "l'utilisateur n'a pas besoin de redire ton nom. Rebondis sur ce qu'il vient de dire, souviens-toi de ce qui a été dit avant, "
+                 . "et quand c'est naturel, finis par une petite question pour relancer (pas à chaque fois). S'il dit merci, au revoir, "
+                 . "c'est tout ou bonne nuit, réponds en une phrase chaleureuse sans question.\n\n"
+               : "")
             . "RECHERCHE : pour l'actualité, les résultats sportifs, les prix, les sorties, les gens connus, ou tout ce qui a pu changer, "
             . "utilise web_search avant de répondre. Ne invente jamais un fait récent. Dis d'où vient l'info en une phrase (« d'après Le Monde… »).\n\n"
             . "TRANSPORTS : pour toute question de métro, RER, bus, tram ou trajet, appelle prochains_departs, ne devine jamais un horaire. "
