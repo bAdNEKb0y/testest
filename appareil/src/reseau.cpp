@@ -29,9 +29,27 @@ static volatile bool apActif = false, relancer = false, essaiForce = false;
 static String apNom, apMdp;
 static bool apOuvert = false;
 static volatile uint8_t evenementAP = 0;   // posé par le rappel Wi-Fi, affiché par la tâche réseau
+static volatile int raisonSTA = 0;          // dernière raison de refus de la box (codes du Wi-Fi de l'ESP32)
+static int essaisForces = 0;                // après l'ajout d'un réseau : quelques essais rapprochés
+// raison du refus → phrase claire (fonction pure)
+static String phraseRefus(int raison, wl_status_t st, const String &nom) {
+  if (st == WL_CONNECTED) return "";
+  switch (raison) {
+    case 201: case 210: case 211:   // pas de point d'accès trouvé
+      return "Je ne trouve pas " + nom + ". Il doit être en 2,4 GHz (pas 5 GHz) et pas trop loin.";
+    case 2: case 15: case 202: case 204: case 14: case 23:   // poignée de main ratée = mauvais mot de passe
+      return "Le mot de passe de " + nom + " est refusé. Vérifie les majuscules et les espaces.";
+    case 203: return "La box " + nom + " refuse le boîtier (filtrage ou trop d'appareils ?).";
+    default: break;
+  }
+  if (st == WL_CONNECT_FAILED) return "Le mot de passe de " + nom + " est refusé. Vérifie les majuscules et les espaces.";
+  if (st == WL_NO_SSID_AVAIL) return "Je ne trouve pas " + nom + ". Il doit être en 2,4 GHz (pas 5 GHz) et pas trop loin.";
+  return "Je n'arrive pas à me connecter à " + nom + (raison ? " (raison " + String(raison) + ")." : ".");
+}
 static uint32_t connecteDepuis = 0;
 
 bool reseau::connecte() { return WiFi.status() == WL_CONNECTED; }
+int reseau::raisonRefus() { return raisonSTA; }
 bool reseau::enConfiguration() { return apActif; }
 String reseau::ip() { return connecte() ? WiFi.localIP().toString() : (apActif ? WiFi.softAPIP().toString() : String("")); }
 String reseau::nomReseau() { return connecte() ? WiFi.SSID() : String(""); }
@@ -284,7 +302,8 @@ static void tacheReseau(void *) {
   // ce qui se passe avec le téléphone, dit à l'écran : on voit tout de suite où ça bloque
   // ATTENTION : ce rappel tourne dans la petite tâche d'événements du Wi-Fi (pile de 4 Ko). Afficher du texte d'ici
   // la faisait déborder → plantage (« Oups, j'ai dû redémarrer »). On note juste l'événement ; la tâche réseau l'affiche.
-  WiFi.onEvent([](WiFiEvent_t e, WiFiEventInfo_t) {
+  WiFi.onEvent([](WiFiEvent_t e, WiFiEventInfo_t info) {
+    if (e == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) { raisonSTA = info.wifi_sta_disconnected.reason; return; }   // pourquoi la box a dit non
     if (!apActif) return;
     if (e == ARDUINO_EVENT_WIFI_AP_STACONNECTED) evenementAP = 1;
     else if (e == ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED) evenementAP = 2;
@@ -306,7 +325,7 @@ static void tacheReseau(void *) {
       else if (e == 2) { Serial.println("[wifi] adresse donnée au téléphone"); ui::sousTitre("C'est bon ! Ouvre 192.168.4.1 si la page ne s'ouvre pas.", 8000); }
       else if (e == 3) { Serial.println("[wifi] téléphone déconnecté"); ui::sousTitre("Téléphone déconnecté du boîtier.", 3000); }
     }
-    if (relancer) { relancer = false; chargerReseaux(); WiFi.disconnect(false); essai = 0; essaiForce = true; }
+    if (relancer) { relancer = false; chargerReseaux(); WiFi.disconnect(false); essai = 0; essaiForce = true; essaisForces = 3; }
     if (WiFi.status() != WL_CONNECTED) {
       connecteDepuis = 0;
       // pendant que le téléphone est branché sur le Wi-Fi de réglage, on ne cherche pas la box toute seule :
@@ -316,19 +335,40 @@ static void tacheReseau(void *) {
       static uint32_t dernierTelephone = 0;
       if (apActif && WiFi.softAPgetStationNum() > 0) dernierTelephone = millis();
       bool telephone = apActif && dernierTelephone && millis() - dernierTelephone < 180000;
-      if (!R.reseaux.empty() && (essaiForce || (millis() - essai > (apActif ? 180000u : 8000u) && !telephone))) {
-        bool apresAjout = essaiForce;
+      bool force = essaiForce || (essaisForces > 0 && millis() - essai > 12000);
+      if (!R.reseaux.empty() && (force || (millis() - essai > (apActif ? 180000u : 8000u) && !telephone))) {
         essai = millis(); essaiForce = false;
-        multi.run(apActif ? 8000 : 10000);
-        // on dit pourquoi ça n'a pas marché (surtout juste après avoir ajouté un réseau)
-        wl_status_t st = WiFi.status();
-        String nom = R.reseaux.size() == 1 ? "« " + R.reseaux[0].ssid + " »" : String("ma box");
-        String e = st == WL_CONNECTED ? "" :
-                   st == WL_CONNECT_FAILED ? "Le mot de passe de " + nom + " est refusé. Vérifie les majuscules et les espaces." :
-                   st == WL_NO_SSID_AVAIL ? "Je ne trouve pas " + nom + ". Il doit être en 2,4 GHz (pas 5 GHz) et pas trop loin." :
-                   "Je n'arrive pas à me connecter à " + nom + ".";
-        if (e.length() && (apresAjout || e != derniereErreur)) ui::sousTitre(e, 8000);
+        if (essaisForces > 0) essaisForces--;
+        raisonSTA = 0;
+        String nom = "« " + R.reseaux[0].ssid + " »";
+        wl_status_t st;
+        if (force) {
+          // juste après l'ajout : on va DIRECTEMENT sur le réseau ajouté (sans passer par une recherche qui peut le rater)
+          Serial.printf("[wifi] connexion à %s…\n", R.reseaux[0].ssid.c_str());
+          ui::sousTitre("Je me connecte à " + nom + "…", 6000);
+          WiFi.begin(R.reseaux[0].ssid.c_str(), R.reseaux[0].mdp.length() ? R.reseaux[0].mdp.c_str() : nullptr);
+          uint32_t t0 = millis();
+          while (millis() - t0 < 15000) {
+            st = WiFi.status();
+            if (st == WL_CONNECTED || st == WL_CONNECT_FAILED) break;
+            if (raisonSTA && millis() - t0 > 4000) break;   // la box a déjà dit pourquoi elle refuse
+            if (apActif) dns.processNextRequest();
+            serveur.handleClient();
+            vTaskDelay(pdMS_TO_TICKS(50));
+          }
+          st = WiFi.status();
+          if (st != WL_CONNECTED) WiFi.disconnect(false);   // n'insiste pas en arrière-plan (le Wi-Fi de réglage resterait instable)
+        } else {
+          if (R.reseaux.size() > 1) nom = "ma box";
+          multi.run(apActif ? 8000 : 10000);
+          st = WiFi.status();
+        }
+        // on dit pourquoi ça n'a pas marché
+        String e = phraseRefus(raisonSTA, st, nom);
+        if (e.length()) Serial.printf("[wifi] échec : %s (statut %d, raison %d)\n", e.c_str(), (int)st, (int)raisonSTA);
+        if (e.length() && (force || e != derniereErreur)) ui::sousTitre(e, 8000);
         derniereErreur = e;
+        if (st == WL_CONNECTED) essaisForces = 0;
       }
       // plus de réseau connu depuis 40 s : on ouvre le Wi-Fi de réglage
       if (!apActif && millis() - perduDepuis > 40000) ouvrirAP();

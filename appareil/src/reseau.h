@@ -10,6 +10,7 @@ namespace reseau {
   String nomReseau();       // réseau Wi-Fi actuel
   String nomAP();
   String mdpAP();
+  int raisonRefus();        // dernier code de refus de la box (0 = aucun)
   String erreurWifi();      // dernier essai raté : mot de passe refusé, réseau introuvable… (vide si ça va)
   void reconnecter();       // après ajout d'un réseau
   extern void (*surReglagesChanges)();

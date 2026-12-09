@@ -801,6 +801,8 @@ String etatAppareil() {
   JsonDocument d;
   d["wifi"] = reseau::connecte() ? reseau::nomReseau() : (reseau::enConfiguration() ? "installation (" + reseau::nomAP() + ")" : "déconnecté");
   d["ip"] = reseau::ip();
+  d["connecte"] = reseau::connecte();   // vraiment connecté à la box (l'adresse 192.168.4.1 est celle du Wi-Fi de réglage)
+  if (reseau::raisonRefus()) d["wifi_raison"] = reseau::raisonRefus();
   d["batterie"] = batterie >= 0 ? String(batterie) + " %" + (enCharge ? " ⚡" : "") : String("—");
   d["cerveau"] = R.serveur.length() && R.code.length() ? cerveau::dernierEtat() : String("pas réglé");
   d["version"] = NEXXUS_VERSION " (" __DATE__ " " __TIME__ ")";

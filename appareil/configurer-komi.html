@@ -135,7 +135,7 @@ async function lire() {
 async function etat() {
   const r = await commande('etat');
   const e = JSON.parse(r);
-  const lignes = [['Version', e.version], ['Wi-Fi', e.wifi], ['Adresse', e.ip || '—'], ['Cerveau', e.cerveau], ['Démarrages', (e.demarrages ?? '?') + (e.imprevus ? ' · ' + e.imprevus + ' imprévus (code ' + e.dernier_imprevu + ')' : '')]];
+  const lignes = [['Version', e.version], ['Wi-Fi', e.connecte ? e.wifi + ' ✓' : (e.wifi || '—') + (e.wifi_erreur ? ' · ' + e.wifi_erreur : '')], ['Adresse', e.connecte ? e.ip : '— (pas encore sur ta box)'], ['Cerveau', e.cerveau], ['Démarrages', (e.demarrages ?? '?') + (e.imprevus ? ' · ' + e.imprevus + ' imprévus (code ' + e.dernier_imprevu + ')' : '')]];
   if (e.plantage) lignes.push(['Dernier plantage', e.plantage]);
   $('infos').innerHTML = '';
   for (const [k, v] of lignes) { const b = document.createElement('b'); b.textContent = k; const s = document.createElement('span'); s.textContent = v ?? '—'; $('infos').append(b, s); }
@@ -187,13 +187,19 @@ $('connecter').onclick = async () => {
   try {
     const r = await commande('wifi ' + ssid + ';' + mdp);
     message('msgWifi', r + ' Patiente…', 'info');
-    for (let i = 0; i < 20; i++) {
+    // on attend la VRAIE connexion à la box (e.connecte) : 192.168.4.1 n'est que l'adresse du Wi-Fi de réglage du boîtier
+    let derniereErreur = '';
+    for (let i = 0; i < 30; i++) {
       await pause(2000);
       let e; try { e = await etat(); } catch (_) { continue; }
-      if (e.ip) { message('msgWifi', '✓ Connecté à « ' + ssid + ' » (adresse ' + e.ip + '). Tu peux ouvrir http://komi.local sur ce Wi-Fi.', 'ok'); return; }
-      if (e.wifi_erreur && i >= 4) { message('msgWifi', e.wifi_erreur, 'err'); return; }
+      if (e.connecte === true) { message('msgWifi', '✓ Vraiment connecté à « ' + ssid + ' » (adresse ' + e.ip + '). Tu peux ouvrir http://komi.local sur ce Wi-Fi.', 'ok'); return; }
+      if (e.wifi_erreur) {
+        derniereErreur = e.wifi_erreur;
+        message('msgWifi', e.wifi_erreur + ' Il réessaie encore un peu…', 'info');
+        if (i >= 20) break;
+      } else message('msgWifi', 'Connexion à « ' + ssid + ' » en cours… (' + (i + 1) * 2 + ' s)', 'info');
     }
-    message('msgWifi', 'Toujours pas connecté au bout de 40 secondes. Vérifie le nom, le mot de passe, et que le Wi-Fi est bien en 2,4 GHz.', 'err');
+    message('msgWifi', (derniereErreur || 'Toujours pas connecté au bout d\'une minute.') + ' Vérifie le nom, le mot de passe, et que le Wi-Fi est bien en 2,4 GHz.', 'err');
   } catch (e) { message('msgWifi', 'Erreur : ' + e.message, 'err'); }
   finally { $('connecter').disabled = false; }
 };
