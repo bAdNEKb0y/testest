@@ -796,7 +796,7 @@ void appliquerReglages() {
   ui::formeYeux(R.forme);
   audio::volume(R.volume);
   audio::gainMicro(R.micro);
-  luminositeActuelle = -1;  // recalculée dans la boucle
+  // la luminosité suit toute seule le nouveau réglage (transition douce dans la boucle), sans repasser par le noir
 }
 
 String etatAppareil() {
@@ -915,7 +915,8 @@ static void allumerEcran() {
   ui::modeVeille(false);
   veilleForcee = false;
   derniereActivite = millis();
-  luminositeActuelle = -1;
+  // (avant : luminositeActuelle = -1 à chaque toucher → l'écran retombait presque au noir puis remontait)
+  if (lumEnvoyee == 0) luminositeActuelle = -1;   // seulement s'il était vraiment éteint : il se rallume en douceur
 }
 
 static bool estLaNuit() {
@@ -981,12 +982,13 @@ static void sauverPas(bool forcer) {
 
 static volatile bool majReseau = false, demandeCode = false;
 
-static String raisonRedemarrage;   // redémarrage imprévu : on le dit une fois à l'écran
+static String raisonRedemarrage;   // redémarrage imprévu : noté dans le journal (série + page) ; à l'écran seulement s'il y a quelque chose à faire
+static bool raisonAMontrer = false;
 void setup() {
   Serial.begin(115200);
   switch (esp_reset_reason()) {
-    case ESP_RST_BROWNOUT: raisonRedemarrage = "Je me suis éteint d'un coup : pas assez de courant. Essaie un autre câble ou un autre chargeur."; break;
-    case ESP_RST_PANIC: case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: raisonRedemarrage = "Oups, j'ai dû redémarrer après un bug."; break;
+    case ESP_RST_BROWNOUT: raisonRedemarrage = "Je me suis éteint d'un coup : pas assez de courant. Essaie un autre câble ou un autre chargeur."; raisonAMontrer = true; break;
+    case ESP_RST_PANIC: case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: raisonRedemarrage = "redémarrage après un bug"; break;   // journal seulement, plus de message à l'écran
     default: break;
   }
   if (raisonRedemarrage.length()) Serial.printf("[démarrage] raison %d : %s\n", (int)esp_reset_reason(), raisonRedemarrage.c_str());
@@ -1043,7 +1045,7 @@ void setup() {
   xSemaphoreGive(envoiFini);
   xTaskCreatePinnedToCore(tacheEnvoi, "ecran", 4096, nullptr, 6, nullptr, 0);
   ui::initialiser(canevas);
-  if (raisonRedemarrage.length()) ui::sousTitre(raisonRedemarrage, 9000);   // tout de suite, même si ça replante avant le « bonjour »
+  if (raisonAMontrer) ui::sousTitre(raisonRedemarrage, 9000);   // tout de suite, même si ça replante avant le « bonjour »
 
   tactile.setPins(TP_RESET, TP_INT);
   tactileOk = tactile.begin(Wire, 0x5A, I2C_SDA, I2C_SCL);
@@ -1219,7 +1221,7 @@ void loop() {
       else ui::sousTitre(R.astuces < 3 ? "Salut" + nom + " ! Touche-moi pour me parler." : "Salut" + nom + " !", 4500);
       if (R.astuces < 3) { R.astuces++; sauverReglages(); }
     }
-    if (raisonRedemarrage.length()) ui::sousTitre(raisonRedemarrage, 8000);
+    if (raisonAMontrer) ui::sousTitre(raisonRedemarrage, 8000);
   }
 
   etapeBoucle = 1;
@@ -1504,7 +1506,7 @@ void loop() {
   etapeBoucle = 8;
   // --- nuit, veille et luminosité
   bool nuit = estLaNuit();
-  if (nuit != nuitAvant) { nuitAvant = nuit; luminositeActuelle = -1; }   // la nuit : l'écran est juste plus doux (plus de veille)
+  if (nuit != nuitAvant) nuitAvant = nuit;   // la nuit : l'écran est juste plus doux (plus de veille)
   bool actif = cerveau::occupe() || sonnerie || ui::activiteActuelle() != A_REPOS || reseau::enConfiguration();
   if (actif) derniereActivite = m;
   // derniereActivite peut avoir été mise à jour (millis()) APRÈS le début de ce tour : sans ce garde-fou, m - derniereActivite
