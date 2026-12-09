@@ -467,7 +467,7 @@ static const App APPS[] = {
   {"piece", "Pile ou face", 0xE4C0, ""}, {"roue", "Roue", 0xE8EC, ""}, {"reflexes", "Réflexes", 0xFFE0, ""}, {"quiz", "Quiz", 0x8A7F, "Fais-moi un quiz"}, {"blindtest", "Blind test", 0xE8EC, "Lance un blind test"},
   {"bruit", "Bruit", 0x6B4D, ""}, {"niveau", "Niveau", 0x2E8A, ""}, {"actu", "Actu", 0xC618, "Quoi de neuf aujourd'hui ?"},
   {"traduire", "Traduire", 0x34DF, "Je veux traduire une phrase"}, {"plan", "Plan", 0x2D6B, "Montre-moi la carte autour de moi"}, {"habitudes", "Habitudes", 0x07EF, "Montre mes habitudes"},
-  {"defi", "Défi", 0xFCC0, "C'est quoi le défi du jour ?"}, {"des", "Dés", 0xF2A0, "Lance un dé"}, {"calcul", "Calculatrice", 0x8C71, ""}, {"cadran", "Cadrans", 0x3A9F, ""},
+  {"defi", "Défi", 0xFCC0, "C'est quoi le défi du jour ?"}, {"des", "Dés", 0xF2A0, "Lance un dé"}, {"calcul", "Calculatrice", 0x8C71, ""},
   {"pendu", "Pendu", 0x9A1F, "On joue au pendu !"}, {"revision", "Révisions", 0x2DBF, "Je veux réviser une leçon"}, {"recettes", "Recettes", 0xFB20, "Donne-moi une idée de recette pour ce soir"},
   {"courses", "Courses", 0x3666, "Montre ma liste de courses"}, {"depenses", "Dépenses", 0x05F3, "Montre mes dépenses du mois"}, {"films", "Films", 0xD8A7, "Qu'est-ce que je regarde ce soir ?"},
   {"jeuxvideo", "Jeux vidéo", 0x6A5F, "Montre mes jeux vidéo"}, {"tele", "Télé", 0x4A69, "Qu'est-ce qu'il y a à la télé ce soir ?"}, {"colis", "Colis", 0xB3A6, "Où en sont mes colis ?"},
@@ -496,6 +496,7 @@ void simPosApp(int i, float defil, float &x, float &y) { float s; grilleDefil = 
 #endif
 static float grilleMax() { int rangs = (NB_APPS + 6) / 7 * 2; return std::max(0, (rangs - 1) * 86 - 226); }
 static uint32_t grilleOuverteA = 0;
+static bool grilleBougeait = false;
 static void ouvrirGrille() { if (!grille && ui::surSon) ui::surSon("grille"); grille = true; grilleDefil = 0; grilleVit = 0; grilleAction = grilleOuverteA = millis(); }
 static String photoTxt;
 static uint32_t photoAttenteDepuis = 0, photoDepuis = 0;
@@ -1154,7 +1155,7 @@ void ui::toucher(int x, int y, bool presse, uint32_t t) {
   }
   if (grille) {   // grille d'applis : glisser = défiler, toucher = ouvrir, glisser à droite = retour au visage
     grilleAction = millis();
-    if (presse && !appui) { appui = true; deplace = false; xDeb = xp = x; yDeb = yp = y; tp = t; grilleDepart = grilleDefil; grilleVit = 0; return; }
+    if (presse && !appui) { appui = true; deplace = false; xDeb = xp = x; yDeb = yp = y; tp = t0 = t; grilleDepart = grilleDefil; grilleBougeait = fabsf(grilleVit) > 1.5f; grilleVit = 0; return; }
     if (presse) {
       float dtt = std::max<int>(1, t - tp);
       grilleVit = grilleVit * 0.5f - 0.5f * (y - yp) / dtt * 16;
@@ -1170,6 +1171,8 @@ void ui::toucher(int x, int y, bool presse, uint32_t t) {
       if (deplace && dx > 100 && abs(dx) > 2 * abs(dy) && millis() - grilleOuverteA > 700) { grille = false; grilleVit = 0; return; }
       if (deplace) return;
       grilleVit = 0;
+      // la grille défilait encore (le doigt l'a juste arrêtée), ou le doigt est resté longtemps : ce n'est pas un choix d'appli
+      if (grilleBougeait || t - t0 > 600) return;
       for (int i = 0; i < NB_APPS; i++) {
         float ax, ay, s; posApp(i, ax, ay, s);
         float r = 38 * s + 4;
@@ -1223,7 +1226,7 @@ void ui::toucher(int x, int y, bool presse, uint32_t t) {
         if ((page == 0 && dx > 0) || (page == (int)carte->pages.size() - 1 && dx < 0)) decalPage = dx * 0.3f;
       }
     }
-    if (!deplace && !longFait && t - t0 > 650) {
+    if (!deplace && !longFait && t - t0 > 900) {
       longFait = true;
       if (!(carte && carteVisible)) { ui::humeur(H_AMOUR, 2500); ui::sousTitre("Hihi, ça chatouille !", 2500); }
     }
@@ -1235,7 +1238,7 @@ void ui::toucher(int x, int y, bool presse, uint32_t t) {
     derniereAction = millis();
     int dx = xp - xDeb, dy = yp - yDeb;
     if (!deplace) {
-      if (!longFait) tape(xDeb, yDeb);
+      if (!longFait && t - t0 < 500) tape(xDeb, yDeb);   // toucher net et court seulement (un doigt posé puis levé ne déclenche rien)
       return;
     }
     if (carte && carteVisible) {
