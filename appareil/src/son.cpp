@@ -345,7 +345,7 @@ uint8_t *audio::ecouter(size_t &taille, volatile bool *stop, uint32_t maxMs) {
       if (trames > 50 * 6) break;  // 6 s sans rien entendre
     } else {
       silence = rms < seuil * 0.75f ? silence + 1 : 0;
-      if (silence >= 38) break;  // 0,76 s de silence : c'est fini (plus court = il répond plus vite)
+      if (silence >= 32) break;  // 0,64 s de silence : c'est fini (plus court = il répond plus vite)
     }
   }
   xSemaphoreGiveRecursive(verrouI2S);

@@ -142,7 +142,7 @@ function nom_passerelle($m) { return str_contains($m, '/') ? $m : 'anthropic/' .
 // Claude refusé par la passerelle (offre gratuite) : on s'en souvient une heure pour ne pas payer un aller-retour à chaque question
 function passerelle_claude_refuse($noter = false) {
     if ($noter) { cache_set('passerelle_claude_ko', (string)time()); return true; }
-    return !cle_ok($GLOBALS['ANTHROPIC_KEY']) && cache_get('passerelle_claude_ko', 3600) !== null;
+    return !cle_ok($GLOBALS['ANTHROPIC_KEY']) && cache_get('passerelle_claude_ko', 6 * 3600) !== null;   // refus durable (carte bancaire demandée) : on ne réessaie pas à chaque question
 }
 // les autres modèles ne connaissent ni le cache d'Anthropic, ni la recherche web intégrée, ni les citations
 function sans_extras_claude(array $c) {

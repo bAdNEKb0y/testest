@@ -20,7 +20,9 @@ import numpy as np
 
 DOSSIER = '/tmp/komi-modeles'
 PIPER = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/'
-VOIX = {'femme': 'siwis/medium/fr_FR-siwis-medium', 'homme': 'tom/medium/fr_FR-tom-medium'}
+# modèles « low » d'abord : 2 à 3 fois plus rapides (réponse plus vite) ; « medium » si le premier est introuvable
+VOIX = {'femme': ['siwis/low/fr_FR-siwis-low', 'siwis/medium/fr_FR-siwis-medium'],
+        'homme': ['gilles/low/fr_FR-gilles-low', 'tom/medium/fr_FR-tom-medium']}
 VOSK_ZIP = 'https://alphacephei.com/vosk/models/vosk-model-small-fr-0.22.zip'
 VOSK_NOM = 'vosk-model-small-fr-0.22'
 TAUX = 16000
@@ -56,10 +58,18 @@ def voix(genre):
     with _verrou:
         if genre not in _voix:
             from piper import PiperVoice
-            base = os.path.join(DOSSIER, os.path.basename(VOIX[genre]))
-            telecharger(PIPER + VOIX[genre] + '.onnx.json', base + '.onnx.json')
-            telecharger(PIPER + VOIX[genre] + '.onnx', base + '.onnx')
-            _voix[genre] = PiperVoice.load(base + '.onnx')
+            erreur = None
+            for nom in VOIX[genre]:
+                base = os.path.join(DOSSIER, os.path.basename(nom))
+                try:
+                    telecharger(PIPER + nom + '.onnx.json', base + '.onnx.json')
+                    telecharger(PIPER + nom + '.onnx', base + '.onnx')
+                    _voix[genre] = PiperVoice.load(base + '.onnx')
+                    break
+                except Exception as e:   # modèle introuvable : on essaie le suivant
+                    erreur = e
+            if genre not in _voix:
+                raise erreur
         return _voix[genre]
 
 

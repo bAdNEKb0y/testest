@@ -19,5 +19,8 @@
       "src": "/",
       "dest": "/api/relay.php"
     }
+  ],
+  "regions": [
+    "cdg1"
   ]
 }

@@ -353,7 +353,7 @@ static void peutEtreProposer() {
   if (!dire.length()) return;
   nbAujourdhui++;
   ui::modeVeille(false);
-  ui::humeur(h == "content" ? H_CONTENT : h == "surpris" ? H_SURPRIS : h == "clin" ? H_CLIN : H_NEUTRE, 8000);
+  (void)h; ui::humeur(H_NEUTRE, 0);   // il va parler : yeux normaux
   audio::bip(988, 70, 0.1f);
   audio::bip(1319, 90, 0.1f);
   if (idee.length()) {
@@ -1032,6 +1032,11 @@ static volatile bool majReseau = false, demandeCode = false;
 static String raisonRedemarrage;   // redémarrage imprévu : noté dans le journal (série + page) ; à l'écran seulement s'il y a quelque chose à faire
 static bool raisonAMontrer = false;
 void setup() {
+  // Mémoire : par défaut, chaque petit morceau (texte, réponse JSON, liste…) de moins de 4 Ko allait dans la mémoire
+  // INTERNE (~300 Ko), celle dont le Wi-Fi, les connexions sécurisées et l'écran ont absolument besoin → « mémoire pleine ».
+  // Désormais tout ce qui dépasse 32 octets va d'abord dans la PSRAM (8 Mo). Le Wi-Fi, le chiffrement et les tâches
+  // demandent eux-mêmes la mémoire interne : ils ne sont pas concernés.
+  heap_caps_malloc_extmem_enable(32);
   Serial.begin(115200);
   switch (esp_reset_reason()) {
     case ESP_RST_BROWNOUT: raisonRedemarrage = "Je me suis éteint d'un coup : pas assez de courant. Essaie un autre câble ou un autre chargeur."; raisonAMontrer = true; break;
@@ -1644,7 +1649,7 @@ void loop() {
     xSemaphoreGive(envoiFini);
   }
   uint32_t duree = millis() - m;
-  int attente = (ecranEteint ? 100 : 22) - (int)duree;
+  int attente = (ecranEteint ? 100 : 16) - (int)duree;   // jusqu'à 60 images par seconde : navigation plus fluide
   if (attente > 0) delay(attente);
   else delay(1);
 }

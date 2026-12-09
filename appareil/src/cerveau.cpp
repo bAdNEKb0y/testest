@@ -62,6 +62,7 @@ static void tacheSon(void *) {
 }
 
 static String langueVoix;
+static String raisonSansVoix;
 static float debitVoix = 0;   // dictée : la voix ralentit   // traduction : la voix lit aussi la langue étrangère
 static std::vector<String> decouper(const String &t) {
   std::vector<String> morceaux;
@@ -106,7 +107,8 @@ static bool parlerTexte(const String &texte, uint32_t gen, std::function<void()>
     if (gen != generation) break;
     if (code != 200 || t.n < 200) {
       ok = false;
-      Serial.printf("[voix] erreur %d\n", code);
+      raisonSansVoix = code == 0 ? erreurReseau : code == 200 ? String("son vide") : "erreur " + String(code);
+      Serial.printf("[voix] erreur %d (%s)\n", code, raisonSansVoix.c_str());
       break;
     }
     Son *s = new Son{(int16_t *)t.d, t.n / 2, m, gen};
@@ -118,8 +120,8 @@ static bool parlerTexte(const String &texte, uint32_t gen, std::function<void()>
   production = false;
   if (premier && apresPremier) apresPremier();
   if (!ok && gen == generation) {
-    // pas de voix : on montre le texte
-    ui::sousTitre(texte, 4000 + texte.length() * 60);
+    // pas de voix : on montre le texte, avec la raison (pour savoir quoi réparer)
+    ui::sousTitre(texte + "  (sans voix : " + raisonSansVoix + ")", 4000 + texte.length() * 60);
     if (ui::activiteActuelle() != A_PARLE) ui::activite(A_REPOS);
   }
   if (sonsEnAttente <= 0 && ui::activiteActuelle() != A_PARLE && !enEcoute) ui::activite(A_REPOS);
@@ -281,8 +283,8 @@ static void reflechir(const String &texte, uint32_t gen) {
   debitVoix = r["debit"] | 0.0f;
   etat = "prêt";
 
-  Humeur h = humeurDe(r["humeur"] | "neutre");
-  ui::humeur(h, h == H_NEUTRE ? 0 : 6000 + reponse.length() * 55);
+  // quand il parle, les yeux restent normaux (l'humeur proposée par le serveur n'est plus appliquée au visage)
+  ui::humeur(H_NEUTRE, 0);
   String radioApres, radioNom;
   bool blindTest = false;
   Carte *sportCarte = nullptr;
