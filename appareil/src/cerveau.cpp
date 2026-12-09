@@ -228,7 +228,11 @@ static String messageErreur(int code, const Tampon &t) {
   String detail;
   if (t.n && !deserializeJson(d, t.d, t.n)) detail = d["erreur"] | "";
   if (code == -1) return "Je n'ai pas encore de cerveau : règle l'adresse du serveur sur ma page de réglages.";
-  if (code == 0) return WiFi.status() == WL_CONNECTED ? "Je n'arrive pas à joindre le serveur." : "Je n'ai pas de Wi-Fi.";
+  if (code == 0) {
+    if (WiFi.status() != WL_CONNECTED) return "Je n'ai pas de Wi-Fi.";
+    if (!heureOk()) return "Je n'ai pas encore l'heure d'internet (il en faut une pour une connexion sécurisée). Réessaie dans un instant.";
+    return "Je n'arrive pas à joindre le serveur (" + erreurReseau + "). Vérifie son adresse : " + R.serveur;
+  }
   if (code == 401) return detail.length() ? detail : String("Mon code appareil est refusé par le serveur.");
   if (code == 403) return "Le serveur refuse le boîtier : mets à jour relay.php.";
   if (code == 404) return "Adresse du serveur introuvable.";

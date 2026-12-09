@@ -9,7 +9,7 @@ struct Reglages {
   String nom = "Komi";
   String prenom = "";
   String ville = "Paris";     // météo de l'écran de veille
-  String serveur = "";        // ex. https://ton-site.fr/relay.php
+  String serveur = "https://testest-relais-vercel.vercel.app/relay.php";   // ton relais sur Vercel (modifiable dans les réglages)
   String code = "";           // code secret du boîtier (le même que $CODE_APPAREIL)
   String style = "pote";      // pote, majordome, sarcastique, prof
   String voix = "fr-FR-RemyMultilingualNeural";

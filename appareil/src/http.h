@@ -2,6 +2,9 @@
 #pragma once
 #include <Arduino.h>
 
+extern String erreurReseau;   // dernière raison d'un échec réseau (expliquée à l'écran)
+bool heureOk();               // l'heure d'internet est arrivée (sans elle, les connexions sécurisées échouent)
+
 struct Tampon {
   uint8_t *d = nullptr;
   size_t n = 0, cap = 0;

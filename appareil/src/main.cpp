@@ -1322,9 +1322,11 @@ void loop() {
     pmu.getIrqStatus();
     // les 5 premières secondes, l'appui qui a allumé la carte ne compte pas (sinon elle se met en veille dès le départ)
     if (pmu.isPekeyShortPressIrq() && m - debutBoucle > 5000) {
-      // le bouton PWR ne met plus en veille : il réveille seulement l'écran (et arrête une sonnerie)
+      // le bouton PWR fait comme BOOT : un appui = je t'écoute (on ne se trompe plus de bouton)
       allumerEcran();
-      if (sonnerie) { sonnerie = false; cerveau::taire(); }
+      if (ui::carteEst("gestes")) ui::gesteTuto('B');
+      else if (sonnerie) { sonnerie = false; cerveau::taire(); }
+      else cerveau::parler();
     }
     pmu.clearIrqStatus();
   }

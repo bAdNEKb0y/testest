@@ -18,10 +18,19 @@ bool Tampon::ajouter(const uint8_t *p, size_t k) {
 }
 void Tampon::liberer() { free(d); d = nullptr; n = cap = 0; }
 
+String erreurReseau;
+bool heureOk() { return time(nullptr) > 1700000000; }
+// les certificats ont une date de validité : tant que l'heure d'internet n'est pas arrivée (juste après la connexion),
+// toute connexion sécurisée échoue. On l'attend un peu au lieu d'échouer.
+static void attendreHeure() {
+  for (int i = 0; i < 40 && !heureOk() && WiFi.status() == WL_CONNECTED; i++) vTaskDelay(pdMS_TO_TICKS(200));
+}
+
 int requete(const String &url, const char *methode, const char *typeContenu, const uint8_t *corps, size_t n, Tampon &sortie,
             int delaiMs, bool avecCode) {
   sortie.liberer();
-  if (WiFi.status() != WL_CONNECTED) return 0;
+  if (WiFi.status() != WL_CONNECTED) { erreurReseau = "pas de Wi-Fi"; return 0; }
+  attendreHeure();
   esp_http_client_config_t c = {};
   c.url = url.c_str();
   c.timeout_ms = delaiMs;
@@ -36,7 +45,9 @@ int requete(const String &url, const char *methode, const char *typeContenu, con
   if (typeContenu) esp_http_client_set_header(h, "Content-Type", typeContenu);
   if (avecCode && R.code.length()) esp_http_client_set_header(h, "X-Nexxus-Code", R.code.c_str());
   int code = 0;
-  if (esp_http_client_open(h, corps ? n : 0) == ESP_OK) {
+  esp_err_t err = esp_http_client_open(h, corps ? n : 0);
+  if (err != ESP_OK) erreurReseau = String(esp_err_to_name(err)) + (heureOk() ? "" : ", heure pas encore réglée");
+  if (err == ESP_OK) {
     bool ok = true;
     size_t envoye = 0;
     while (corps && envoye < n) {
@@ -120,7 +131,7 @@ static int voieEssai(const String &url, const char *methode, const char *typeCon
   esp_err_t err = esp_http_client_perform(voie);
   esp_http_client_set_user_data(voie, nullptr);
   esp_http_client_set_post_field(voie, nullptr, 0);   // le corps appartient à l'appelant : on ne le garde pas
-  if (err != ESP_OK) { voieFermer(); return 0; }
+  if (err != ESP_OK) { erreurReseau = String(esp_err_to_name(err)) + (heureOk() ? "" : ", heure pas encore réglée"); voieFermer(); return 0; }
   voieDernier = millis();
   return esp_http_client_get_status_code(voie);
 }
@@ -130,7 +141,8 @@ int relaisRapide(const char *action, const char *methode, const char *typeConten
   if (!R.serveur.length()) return -1;
   if (!voieVerrou) voieVerrou = xSemaphoreCreateMutex();
   xSemaphoreTake(voieVerrou, portMAX_DELAY);
-  if (WiFi.status() != WL_CONNECTED) { voieFermer(); xSemaphoreGive(voieVerrou); return 0; }
+  if (WiFi.status() != WL_CONNECTED) { erreurReseau = "pas de Wi-Fi"; voieFermer(); xSemaphoreGive(voieVerrou); return 0; }
+  attendreHeure();
   String url = R.serveur + (R.serveur.indexOf('?') >= 0 ? "&a=" : "?a=") + action + suite;
   // adresse du relais changée, ou connexion inactive depuis un moment (les serveurs la ferment après quelques secondes)
   if (voie && (voieServeur != R.serveur || millis() - voieDernier > 4000)) voieFermer();

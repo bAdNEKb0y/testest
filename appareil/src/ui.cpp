@@ -358,7 +358,7 @@ static const EtapeGeste ETAPES_GESTES[] = {
   {"Glisse sur le côté", "Fais glisser ton doigt vers la gauche ou la droite.", "Sur mon visage, ça ouvre toutes mes applis.", "Glisse bien sur le côté, d'un bord à l'autre.", 'H'},
   {"Glisse vers le haut", "Fais glisser ton doigt du bas vers le haut.", "Ça fait défiler une fiche, ou rouvre la dernière.", "Pars du bas et monte jusqu'en haut.", 'U'},
   {"Tire vers le bas", "Fais glisser ton doigt du haut vers le bas.", "Ça ferme une fiche quand tu as fini.", "Pars du haut et descends jusqu'en bas.", 'D'},
-  {"Le bouton du côté", "Appuie une fois sur le bouton BOOT, sur le côté.", "Un clic : je t'écoute. Deux clics : je change de caractère.", "C'est le petit bouton sur le côté du boîtier.", 'B'},
+  {"Les boutons du côté", "Appuie une fois sur un des deux boutons, sur le côté.", "Un appui : je t'écoute, comme quand tu touches mon visage.", "Ce sont les deux petits boutons sur le côté du boîtier.", 'B'},
   {"Secoue-moi", "Secoue-moi doucement, comme une maraca.", "Wouah ! J'ai le tournis.", "Un peu plus fort, mais doucement quand même !", 'S'},
 };
 static const int NB_GESTES = sizeof(ETAPES_GESTES) / sizeof(ETAPES_GESTES[0]);
@@ -1724,12 +1724,13 @@ static void dessinerGestes(int top, uint32_t m) {
       float p = (e % 1400) / 1400.f;
       boitier(cx - 20, cy, GRIS_CLAIR);
       int enfonce = p > 0.45f && p < 0.6f ? 4 : 0;
-      g->fillRoundRect(cx + 24 - enfonce, cy - 22, 9, 18, 3, accent);   // BOOT
-      g->fillRoundRect(cx + 24, cy + 6, 9, 14, 3, GRIS);                // PWR
+      g->fillRoundRect(cx + 24 - enfonce, cy - 22, 9, 16, 3, accent);   // les deux boutons : l'un ou l'autre
+      g->fillRoundRect(cx + 24 - enfonce, cy + 6, 9, 16, 3, accent);
       int fx = cx + 62 + (int)(10 * sinf(p * 2 * PI));
       g->fillTriangle(fx - 14, cy - 13, fx, cy - 21, fx, cy - 5, accent);
       g->fillRect(fx, cy - 15, 18, 5, accent);
-      texte(F_PETIT, "BOOT", cx + 56, cy - 30, accent);
+      g->fillTriangle(fx - 14, cy + 15, fx, cy + 7, fx, cy + 23, accent);
+      g->fillRect(fx, cy + 13, 18, 5, accent);
       break;
     }
     case 'S': {

@@ -18,7 +18,7 @@ void chargerReglages() {
   R.nom = P.getString("nom", R.nom);
   R.prenom = P.getString("prenom", R.prenom);
   R.ville = P.getString("ville", R.ville);
-  R.serveur = P.getString("serveur", R.serveur);
+  { String def = R.serveur; R.serveur = P.getString("serveur", def); R.serveur.trim(); if (!R.serveur.length()) R.serveur = def; }   // vide = ton relais Vercel
   R.code = P.getString("code", R.code);
   R.style = P.getString("style", R.style);
   if (R.style == "hacker") R.style = "pote";   // personnalité retirée
