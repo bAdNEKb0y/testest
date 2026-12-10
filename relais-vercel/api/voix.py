@@ -2,6 +2,8 @@
 # Appelé seulement par relay.php, qui envoie l'en-tête X-Komi-Jeton (dérivé de CODE_APPAREIL).
 #   POST /api/voix?m=parler   corps JSON {"texte", "genre": "femme"|"homme", "debit"}  → son brut 16 kHz mono 16 bits
 #   POST /api/voix?m=ecouter  corps = fichier WAV                                       → {"texte": "..."}
+#   POST /api/voix?m=prim     corps JSON {"chemin": "places?q=…"}                         → réponse de PRIM (Navitia)
+#        (le PHP de Vercel a un vieil OpenSSL que PRIM refuse ; Python, lui, parle le TLS récent)
 #   GET  /api/voix?m=sante                                                              → modèles déjà chargés
 # Les modèles sont téléchargés au premier appel puis gardés dans /tmp tant que l'instance vit.
 import hashlib
@@ -9,6 +11,7 @@ import hmac
 import io
 import json
 import os
+import re
 import threading
 import urllib.parse
 import urllib.request
@@ -138,6 +141,25 @@ def ecouter(octets):
     return json.loads(rec.FinalResult()).get('text', '').strip()
 
 
+PRIM_NAV = 'https://prim.iledefrance-mobilites.fr/marketplace/v2/navitia/'
+PRIM_CHEMINS = re.compile(r'^(places|journeys|pt_objects|stop_areas/[A-Za-z0-9:_.%-]+/departures|lines/[A-Za-z0-9:_.%-]+/line_reports)\?[^\s]*$')
+
+
+def prim(chemin):
+    """Relaie une requête Navitia vers PRIM avec le jeton PRIM_KEY de Vercel. Renvoie (code, corps, type)."""
+    if not PRIM_CHEMINS.match(chemin or ''):
+        return 400, {'erreur': 'chemin refusé'}, 'application/json; charset=utf-8'
+    cle = (os.environ.get('PRIM_KEY') or '').strip()
+    if not cle:
+        return 503, {'erreur': 'PRIM_KEY absente'}, 'application/json; charset=utf-8'
+    req = urllib.request.Request(PRIM_NAV + chemin, headers={'apikey': cle, 'Accept': 'application/json', 'User-Agent': 'Komi'})
+    try:
+        with urllib.request.urlopen(req, timeout=12) as r:
+            return r.status, r.read(), 'application/json; charset=utf-8'
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()[:2000], 'application/json; charset=utf-8'
+
+
 class handler(BaseHTTPRequestHandler):
     def _repondre(self, code, corps, type_='application/json; charset=utf-8'):
         if isinstance(corps, (dict, list)):
@@ -186,6 +208,8 @@ class handler(BaseHTTPRequestHandler):
                 return self._repondre(200, pcm, 'audio/L16; rate=16000; channels=1')
             if m == 'ecouter':
                 return self._repondre(200, {'texte': ecouter(corps)})
+            if m == 'prim':
+                return self._repondre(*prim(json.loads(corps).get('chemin', '')))
             return self._repondre(404, {'erreur': 'inconnu'})
         except ValueError as e:
             return self._repondre(400, {'erreur': str(e)})
