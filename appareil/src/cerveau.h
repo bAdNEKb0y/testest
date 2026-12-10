@@ -22,6 +22,7 @@ namespace cerveau {
   uint16_t *imageRelais(const String &id, const char *taille, int &w, int &h);   // petite image via le relais (à libérer avec free)   // minutes avant d'arrêter la musique (lu puis remis à 0 par la boucle)
   extern void (*surBlindTest)(const String &url);
   extern void (*surNePasDeranger)(int minutes);   // 0 = désactiver
+  extern void (*surReglage)(const String &quoi, int valeur);   // « baisse la luminosité », « plus fort » (valeur 0..100)
   extern void (*surInvite)(bool actif);           // mode invité (se désactive par un appui long sur BOOT)
   extern void (*surPauses)(int minutes, int heures);   // rappels de pause écran (0 = arrêter)
   extern volatile bool modeInvite;

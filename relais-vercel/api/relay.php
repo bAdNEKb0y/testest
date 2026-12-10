@@ -367,7 +367,7 @@ if ((($_GET['a'] ?? '') === 'spotify_connexion' || (isset($_GET['code'], $_GET['
 if (($_GET['a'] ?? '') === 'sante' && !$APPAREIL) {
     $r = ['php' => PHP_VERSION, 'passerelle' => passerelle_jeton() !== '', 'stockage' => (bool)kv_conf(), 'code_appareil' => strlen($CODE_APPAREIL) >= 12,
           'cle_anthropic' => cle_ok($ANTHROPIC_KEY), 'cle_azure' => cle_ok($AZURE_KEY), 'cle_groq' => cle_ok($GROQ_KEY),
-          'sur_vercel' => sur_vercel(), 'voix_vercel' => voix_locale_dispo(), 'cle_groq_cerveau' => groq_cle() !== ''];
+          'sur_vercel' => sur_vercel(), 'voix_vercel' => voix_locale_dispo(), 'cle_groq_cerveau' => groq_cle() !== '', 'cle_prim' => cle_ok($PRIM_KEY)];
     if ($r['passerelle'] || $r['voix_vercel'] || $r['cle_groq_cerveau']) {
         $essais = json_decode((string)cache_get('sante_essais', 600), true);
         if (!$essais) {
@@ -377,7 +377,8 @@ if (($_GET['a'] ?? '') === 'sante' && !$APPAREIL) {
                 return ['modele' => $corps['model'], 'code' => $c, 'erreur' => $c === 200 ? '' : mb_substr((string)(json_decode((string)$b, true)['error']['message'] ?? ''), 0, 160)];
             };
             $essais = ['cerveau' => cle_ok($ANTHROPIC_KEY) ? 'clé personnelle' : $test(false), 'cerveau_gratuit' => $test(true),
-                       'voix_et_ecoute' => cle_ok($AZURE_KEY) ? 'clé Azure' : essai_voix_ecoute(), 'quand' => date('H:i')];
+                       'voix_et_ecoute' => cle_ok($AZURE_KEY) ? 'clé Azure' : essai_voix_ecoute(), 'quand' => date('H:i'),
+                       'transports' => cle_ok($PRIM_KEY) ? (function () { $t0 = microtime(true); $r = departs_arret('Châtelet'); return ['ok' => !empty($r['departs']), 'erreur' => $r['erreur'] ?? '', 'nb' => count($r['departs'] ?? []), 'ms' => (int)((microtime(true) - $t0) * 1000)]; })() : 'clé PRIM_KEY absente'];
             if (groq_cle() !== '') {
                 $t0 = microtime(true);
                 $g = groq_cerveau('Tu es un test de connexion.', [['role' => 'user', 'content' => 'Réponds juste : ok']]);
@@ -628,6 +629,46 @@ function trajet($de, $vers, $ligne = '') {
     return $r;
 }
 
+// prochains passages à une station (sans destination) : « quand passe le prochain métro à Châtelet ? »
+// Regroupe par ligne et direction, garde les 2 prochains de chaque. $ligne et $direction filtrent si donnés.
+function departs_arret($de, $ligne = '', $direction = '') {
+    $A = arret($de);
+    if (!$A) return ['erreur' => "Station introuvable : $de"];
+    $ligne = strtoupper(trim((string)$ligne));
+    $dir = mb_strtolower(trim((string)$direction));
+    $cle = 'passages_' . $A['id'];
+    $j = json_decode((string)cache_get($cle, 30), true);
+    if (!$j) {
+        $j = nav('stop_areas/' . rawurlencode($A['id']) . '/departures',
+                 ['data_freshness' => 'realtime', 'count' => 40, 'duration' => 3600, 'depth' => 1]);
+        if (!$j) return ['erreur' => 'Le serveur des transports ne répond pas (vérifie PRIM_KEY sur Vercel).'];
+        cache_set($cle, json_encode($j, JSON_UNESCAPED_UNICODE));
+    }
+    $groupes = [];
+    foreach ($j['departures'] ?? [] as $d) {
+        $di = $d['display_informations'] ?? [];
+        $code = (string)($di['code'] ?? '');
+        $direction = (string)($di['direction'] ?? '');
+        if ($ligne !== '' && strtoupper($code) !== $ligne) continue;
+        if ($dir !== '' && mb_strpos(mb_strtolower($direction), $dir) === false) continue;
+        $dep = navdate($d['stop_date_time']['departure_date_time'] ?? '');
+        if (!$dep || strtotime($dep) < time() - 30) continue;
+        $k = $code . '|' . $direction;
+        if (count($groupes[$k] ?? []) >= 2) continue;
+        $groupes[$k][] = [
+            'mode' => $di['commercial_mode'] ?? '', 'code' => $code, 'direction' => $direction,
+            'couleur' => preg_match('/^[0-9a-f]{6}$/i', $di['color'] ?? '') ? '#' . $di['color'] : '',
+            'couleur_texte' => preg_match('/^[0-9a-f]{6}$/i', $di['text_color'] ?? '') ? '#' . $di['text_color'] : '',
+            'depart' => $dep, 'minutes_avant_depart' => max(0, (int)round((strtotime($dep) - time()) / 60)),
+            'temps_reel' => ($d['stop_date_time']['data_freshness'] ?? '') === 'realtime',
+        ];
+    }
+    $departs = array_merge(...array_values($groupes ?: [[]]));
+    usort($departs, fn($x, $y) => strcmp($x['depart'], $y['depart']));
+    if (!$departs) return ['de' => $A['nom'], 'departs' => [], 'note' => 'aucun passage dans l\'heure (ou ligne/direction introuvable à cette station)'];
+    return ['de' => $A['nom'], 'vers' => $direction !== '' ? $direction : 'toutes directions', 'departs' => array_slice($departs, 0, 6)];
+}
+
 // ---------------------------------------------------------------- météo (Open-Meteo, sans clé)
 function meteo($ville, $jours = 1) {
     $jours = max(1, min(7, (int)$jours));
@@ -852,9 +893,15 @@ $OUTILS = [
                     . "Si l'utilisateur ne donne qu'une direction (terminus), utilise ce terminus comme destination.",
      'input_schema' => ['type' => 'object', 'properties' => [
          'de' => ['type' => 'string', 'description' => 'Station de départ, nom complet avec accents (ex : Hôtel de Ville)'],
-         'vers' => ['type' => 'string', 'description' => 'Station d’arrivée ou terminus (ex : Saint-Paul)'],
+         'vers' => ['type' => 'string', 'description' => 'Station d’arrivée ou direction/terminus si donné ; VIDE si on demande juste le prochain passage à une station'],
          'ligne' => ['type' => 'string', 'description' => 'Code de ligne si précisé : 1, 14, A, B, T3a, 72… Vide sinon.'],
-     ], 'required' => ['de', 'vers']]],
+     ], 'required' => ['de']]],
+    ['name' => 'regler_appareil',
+     'description' => "Règle ta propre luminosité d'écran ou ton volume. « baisse la luminosité », « plus fort », « mets le son à 30 », "
+                    . "« moins fort », « écran au maximum ». valeur = nombre de 0 à 100, ou « plus » / « moins » pour ajuster un peu.",
+     'input_schema' => ['type' => 'object', 'properties' => [
+         'quoi' => ['type' => 'string', 'enum' => ['luminosite', 'volume']],
+         'valeur' => ['type' => 'string', 'description' => '0 à 100, ou plus / moins']], 'required' => ['quoi', 'valeur']]],
     ['name' => 'meteo', 'description' => "Météo actuelle et prévisions jusqu'à 7 jours pour une ville.",
      'input_schema' => ['type' => 'object', 'properties' => [
          'ville' => ['type' => 'string'], 'jours' => ['type' => 'integer', 'description' => '1 à 7']], 'required' => ['ville']]],
@@ -1220,8 +1267,26 @@ function executer($nom, $in) {
             $FICHE = ['titre' => $in['titre'] ?? '', 'sous_titre' => $in['sous_titre'] ?? '', 'resume' => $in['resume'] ?? '',
                       'points' => array_slice($in['points'] ?? [], 0, 6), 'images' => array_values($imgs)];
             return ['affiche' => true, 'images_trouvees' => count($imgs)];
+        case 'regler_appareil':
+            $quoi = ($in['quoi'] ?? '') === 'luminosite' ? 'luminosite' : 'volume';
+            $v = mb_strtolower(trim((string)($in['valeur'] ?? '')));
+            $actuel = (int)($GLOBALS['ETAT_APPAREIL'][$quoi] ?? 60);
+            if (preg_match('/^(plus|\+|monte|augmente|fort)/u', $v)) $n = $actuel + 20;
+            elseif (preg_match('/^(moins|-|baisse|diminue|bas)/u', $v)) $n = $actuel - 20;
+            elseif (preg_match('/(\d+)/', $v, $mm)) $n = (int)$mm[1];
+            elseif (preg_match('/max/u', $v)) $n = 100;
+            elseif (preg_match('/min/u', $v)) $n = $quoi === 'luminosite' ? 5 : 0;
+            else return ['erreur' => 'valeur incomprise : un nombre de 0 à 100, plus ou moins'];
+            $n = max($quoi === 'luminosite' ? 5 : 0, min(100, $n));
+            $ACTIONS[] = ['type' => 'reglage', 'quoi' => $quoi, 'valeur' => $n];
+            return ['ok' => true, $quoi => $n, 'avant' => $actuel];
         case 'prochains_departs':
-            $t = trajet($in['de'] ?? '', $in['vers'] ?? '', $in['ligne'] ?? '');
+            $t = trim((string)($in['vers'] ?? '')) === ''
+               ? departs_arret($in['de'] ?? '', $in['ligne'] ?? '')
+               : trajet($in['de'] ?? '', $in['vers'] ?? '', $in['ligne'] ?? '');
+            // une « destination » qui n'est pas une station (ex : « direction La Défense ») : on retente comme direction
+            if (!empty($t['erreur']) && trim((string)($in['vers'] ?? '')) !== '' && str_starts_with($t['erreur'], 'Station introuvable : ' . ($in['vers'] ?? '')))
+                $t = departs_arret($in['de'] ?? '', $in['ligne'] ?? '', $in['vers'] ?? '');
             if (!empty($t['departs'])) $TABLEAU = $t;   // affiché à l'écran comme un panneau de gare
             return $t;
         case 'meteo':
@@ -2413,7 +2478,7 @@ function usage_noter($u, $nouvelleQuestion = false) {
 function groq_cle() { $k = $GLOBALS['GROQ_CERVEAU_KEY'] ?? ''; return cle_ok($k) ? $k : (cle_ok($GLOBALS['GROQ_KEY'] ?? '') ? $GLOBALS['GROQ_KEY'] : ''); }
 // Groq d'abord quand on n'a pas de clé Claude et que la passerelle de Vercel ne donne pas Claude
 function groq_prefere() { return !cle_ok($GLOBALS['ANTHROPIC_KEY']) && groq_cle() !== '' && (passerelle_jeton() === '' || passerelle_claude_refuse()); }
-const GROQ_OUTILS = ['meteo', 'minuteur', 'ajouter_rappel', 'voir_agenda', 'jouer_radio', 'arreter_musique', 'prochains_departs', 'afficher_fiche', 'afficher_appareil', 'calcul', 'hasard'];
+const GROQ_OUTILS = ['meteo', 'minuteur', 'ajouter_rappel', 'voir_agenda', 'jouer_radio', 'arreter_musique', 'prochains_departs', 'regler_appareil', 'afficher_fiche', 'afficher_appareil', 'calcul', 'hasard'];
 function groq_texte($c) {   // contenu Claude (texte ou blocs) → texte simple
     if (is_string($c)) return $c;
     $t = [];
@@ -2427,7 +2492,7 @@ function groq_texte($c) {   // contenu Claude (texte ou blocs) → texte simple
 function groq_systeme($system) {
     $s = is_string($system) ? $system : groq_texte($system);
     foreach (['PETITS OUTILS', 'BRIEFING DU MATIN'] as $bloc) $s = preg_replace('/\n\n' . $bloc . '.*?(?=\n\n[A-ZÉÈ ]{4,}|$)/su', '', $s);
-    $s = mb_substr($s, 0, 2600);
+    $s = mb_substr($s, 0, 3400);
     return $s . "\n\nRéponds en français, court et naturel. Commence par la balise d'humeur comme demandé. N'invente pas de résultat d'outil.";
 }
 function groq_schema($sc) {   // schéma d'outil allégé : descriptions des champs raccourcies (chaque jeton compte)
@@ -3224,6 +3289,7 @@ if ($a === 'ia' || $a === 'ia_flux') {
         'pirate'      => "Tu es un vieux pirate des mers (« moussaillon », « mille sabords ») : drôle et théâtral, mais tes infos restent exactes.",
     ];
     $style = $STYLES[$in['style'] ?? ''] ?? $STYLES['pote'];
+    $GLOBALS['ETAT_APPAREIL'] = ['volume' => (int)($in['volume'] ?? 60), 'luminosite' => (int)($in['luminosite'] ?? 60)];
     $jours = ['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'];
     $souv = souvenirs_lire();
     $INVITE = $APPAREIL && !empty($in['invite']);
@@ -3246,6 +3312,7 @@ if ($a === 'ia' || $a === 'ia_flux') {
             . "utilise web_search avant de répondre. Ne invente jamais un fait récent. Dis d'où vient l'info en une phrase (« d'après Le Monde… »).\n\n"
             . "TRANSPORTS : pour toute question de métro, RER, bus, tram ou trajet, appelle prochains_departs, ne devine jamais un horaire. "
             . "« ligne un hôtel de ville vers saint paul » veut dire ligne 1, de Hôtel de Ville à Saint-Paul. "
+            . "« quand passe le prochain métro à Bastille ? » : de = Bastille, vers vide (tous les passages de la station), ligne si donnée. "
             . "Donne le prochain départ, le suivant si tu l'as, et l'heure d'arrivée si utile.\n\n"
             . "BRIEFING : quand on te demande le briefing, fais-le en 4 à 6 phrases, sans fiche : salutation selon l'heure, météo du jour à $TA_VILLE "
             . "(appelle meteo), le prochain départ depuis sa gare habituelle si tu la connais dans tes souvenirs (appelle prochains_departs), "

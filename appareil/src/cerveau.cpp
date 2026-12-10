@@ -19,6 +19,7 @@ void (*surRadio)(const String &, const String &) = nullptr;
 volatile int minuterieMusique = 0;
 void (*surBlindTest)(const String &) = nullptr;
 void (*surNePasDeranger)(int) = nullptr;
+void (*surReglage)(const String &, int) = nullptr;
 void (*surInvite)(bool) = nullptr;
 void (*surPauses)(int, int) = nullptr;
 volatile bool modeInvite = false;
@@ -262,6 +263,8 @@ static void reflechir(const String &texte, uint32_t gen) {
   req["appareil"] = true;
   req["style"] = R.style;
   if (convEnCours) req["conversation"] = true;
+  req["volume"] = R.volume;                                // pour « plus fort » / « moins lumineux »
+  req["luminosite"] = (R.luminosite * 100 + 127) / 255;    // en pourcentage
   String titre = ui::titreCarte();
   if (titre.length()) req["fiche_ouverte"] = titre;
   if (jeuSecret.length()) req["jeu_secret"] = jeuSecret;
@@ -311,6 +314,7 @@ static void reflechir(const String &texte, uint32_t gen) {
     else if (type == "invite" && cerveau::surInvite) cerveau::surInvite(a["actif"] | false);
     else if (type == "pauses" && cerveau::surPauses) cerveau::surPauses(a["minutes"] | 0, a["heures"] | 3);
     else if (type == "ndd" && cerveau::surNePasDeranger) cerveau::surNePasDeranger(a["minutes"] | 0);
+    else if (type == "reglage" && cerveau::surReglage) cerveau::surReglage(a["quoi"] | "", a["valeur"] | -1);
     else if (type == "sport") {   // séance guidée : une page par exercice, le boîtier la déroule tout seul
       Carte *c = new Carte();
       c->type = "sport"; c->locale = true;

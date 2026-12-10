@@ -658,6 +658,7 @@ static void carteOutil(const char *type) {
 }
 
 void appliquerReglages();
+static volatile int reglageVoulu[2] = {-1, -1};   // volume (0..100), luminosité (10..255) demandés à la voix
 // ------------------------------------------------------------------ personnalités (double-clic sur BOOT, ou page de réglages)
 struct Perso { const char *id, *nom, *phrase; uint32_t couleur; };
 static const Perso PERSOS[] = {
@@ -711,6 +712,8 @@ static void carteTuto() {
 }
 // après une mise à jour : ce qui a changé (une seule fois)
 static const char *NOUVEAUTES[] = {
+  "« Plus fort », « baisse la luminosité »",
+  "Prochain métro à ta station",
   "Vraie conversation, sans redire « Komi »",
   "Il te laisse le temps de parler",
   "Mains libres : dis « Komi… »",
@@ -1242,6 +1245,11 @@ void setup() {
     finPauses = millis() + constrain(heures, 1, 8) * 3600000UL;
     numPause = 0;
   };
+  cerveau::surReglage = [](const String &quoi, int v) {   // appliqué par la boucle principale (pas depuis la tâche du cerveau)
+    if (v < 0 || v > 100) return;
+    if (quoi == "volume") reglageVoulu[0] = v;
+    else if (quoi == "luminosite") reglageVoulu[1] = std::max(10, v * 255 / 100);
+  };
   cerveau::surNePasDeranger = [](int minutes) {
     nddJusqua = minutes > 0 ? time(nullptr) + minutes * 60 : 0;
     if (minutes <= 0 && R.ndd) { R.ndd = false; sauverReglages(); }   // « tu peux me déranger » coupe aussi la plage horaire
@@ -1492,6 +1500,12 @@ void loop() {
       }
       accPrec = a;
     }
+  }
+  if (reglageVoulu[0] >= 0 || reglageVoulu[1] >= 0) {   // « plus fort », « baisse la luminosité » (demandé à la voix)
+    if (reglageVoulu[0] >= 0) { R.volume = reglageVoulu[0]; reglageVoulu[0] = -1; }
+    if (reglageVoulu[1] >= 0) { R.luminosite = reglageVoulu[1]; reglageVoulu[1] = -1; }
+    appliquerReglages();
+    sauverReglages();
   }
   static uint32_t derniereAlarmeSauvee = 0;
   if (m - derniereAlarmeSauvee > 2000) {   // alarmes reçues par la tâche des rappels : écrites ici, en flash
