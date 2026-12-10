@@ -369,7 +369,7 @@ if (($_GET['a'] ?? '') === 'sante' && !$APPAREIL) {
           'cle_anthropic' => cle_ok($ANTHROPIC_KEY), 'cle_azure' => cle_ok($AZURE_KEY), 'cle_groq' => cle_ok($GROQ_KEY),
           'sur_vercel' => sur_vercel(), 'voix_vercel' => voix_locale_dispo(), 'cle_groq_cerveau' => groq_cle() !== '', 'cle_prim' => cle_ok($PRIM_KEY)];
     if ($r['passerelle'] || $r['voix_vercel'] || $r['cle_groq_cerveau']) {
-        $essais = json_decode((string)cache_get('sante_essais3', 600), true);
+        $essais = json_decode((string)cache_get('sante_essais4', 600), true);
         if (!$essais) {
             $test = function ($secours) {
                 [$url, $h, $corps] = cerveau_requete(['max_tokens' => 20, 'messages' => [['role' => 'user', 'content' => 'Réponds juste : ok']]], $secours);
@@ -385,7 +385,7 @@ if (($_GET['a'] ?? '') === 'sante' && !$APPAREIL) {
                 $essais['cerveau_groq'] = ['modele' => $MODELE_GROQ, 'ok' => (bool)$g, 'ms' => (int)round((microtime(true) - $t0) * 1000),
                                            'reponse' => $g ? mb_substr(groq_texte($g->content), 0, 60) : '', 'utilise_en_premier' => groq_prefere()];
             }
-            cache_set('sante_essais3', json_encode($essais, JSON_UNESCAPED_UNICODE));
+            cache_set('sante_essais4', json_encode($essais, JSON_UNESCAPED_UNICODE));
         }
         $r['essais'] = $essais;
     }
@@ -436,6 +436,7 @@ function http($url, $headers = [], $post = null, $timeout = 15) {
     curl_setopt_array($ch, $opt);
     $body = curl_exec($ch);
     $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $GLOBALS['CURL_ERREUR'] = $code ? '' : curl_error($ch);   // pourquoi la connexion a échoué (sans secret)
     return [$code, $body];
 }
 function input_json() { return json_decode(file_get_contents('php://input'), true) ?: []; }
@@ -573,7 +574,7 @@ function nav($path, $params) {
     global $PRIM_KEY;
     $qs = preg_replace('/%5B\d+%5D/', '%5B%5D', http_build_query($params));
     [$code, $body] = http(NAV . $path . '?' . $qs, ['Accept: application/json', 'apikey: ' . trim((string)$PRIM_KEY)]);
-    if ($code !== 200) $GLOBALS['NAV_ERREUR'] = "PRIM a répondu $code : " . mb_substr(preg_replace('/\s+/', ' ', strip_tags((string)$body)), 0, 160);
+    if ($code !== 200) $GLOBALS['NAV_ERREUR'] = "PRIM a répondu $code : " . ($code ? mb_substr(preg_replace('/\s+/', ' ', strip_tags((string)$body)), 0, 160) : ($GLOBALS['CURL_ERREUR'] ?? ''));
     return $code === 200 ? json_decode($body, true) : null;
 }
 function navdate($s) {
