@@ -458,8 +458,8 @@ static uint16_t *photoPx = nullptr;
 // ------------------------------------------------------------------ grille d'applis (façon montre) : icônes rondes en nid d'abeille, plus grosses au centre
 struct App { const char *id, *nom; uint16_t c; const char *phrase; };   // phrase vide = appli du boîtier (sans Internet)
 static const App APPS[] = {
-  {"heure", "Heure", 0x2124, ""}, {"meteo", "Météo", 0x3D7F, "Quel temps fait-il aujourd'hui ?"}, {"minuteur", "Minuteur", 0xFC60, "Lance un minuteur"},
-  {"chrono", "Chrono", 0xFD20, ""}, {"reveils", "Réveils", 0xF9C8, "Montre mes réveils"}, {"taches", "À faire", 0x4F50, "Montre ma liste de choses à faire"},
+  {"heure", "Heure", 0x2124, ""}, {"meteo", "Météo", 0x3D7F, "Quel temps fait-il aujourd'hui ?"}, {"minuteur", "Minuteur", 0xFC60, ""},
+  {"chrono", "Chrono", 0xFD20, ""}, {"reveils", "Réveils", 0xF9C8, ""}, {"taches", "À faire", 0x4F50, "Montre ma liste de choses à faire"},
   {"agenda", "Agenda", 0xFA6F, "Montre mon agenda"}, {"radio", "Radio", 0xA45F, "Mets la radio"}, {"musique", "Musique", 0x1EEA, "Mets de la musique sur Spotify"},
   {"lampe", "Lampe", 0xFEA0, ""}, {"respiration", "Respirer", 0x5DDF, ""}, {"pas", "Pas", 0x07FF, ""},
   {"sport", "Sport", 0xFB08, "Lance une séance de sport de 10 minutes"}, {"dessin", "Dessin", 0xF81F, ""}, {"tables", "Tables", 0x47E8, ""},
@@ -467,7 +467,7 @@ static const App APPS[] = {
   {"piece", "Pile ou face", 0xE4C0, ""}, {"roue", "Roue", 0xE8EC, ""}, {"reflexes", "Réflexes", 0xFFE0, ""}, {"quiz", "Quiz", 0x8A7F, "Fais-moi un quiz"}, {"blindtest", "Blind test", 0xE8EC, "Lance un blind test"},
   {"bruit", "Bruit", 0x6B4D, ""}, {"niveau", "Niveau", 0x2E8A, ""}, {"actu", "Actu", 0xC618, "Quoi de neuf aujourd'hui ?"},
   {"traduire", "Traduire", 0x34DF, "Je veux traduire une phrase"}, {"plan", "Plan", 0x2D6B, "Montre-moi la carte autour de moi"}, {"habitudes", "Habitudes", 0x07EF, "Montre mes habitudes"},
-  {"defi", "Défi", 0xFCC0, "C'est quoi le défi du jour ?"}, {"des", "Dés", 0xF2A0, "Lance un dé"}, {"calcul", "Calculatrice", 0x8C71, ""},
+  {"defi", "Défi", 0xFCC0, "C'est quoi le défi du jour ?"}, {"des", "Dés", 0xF2A0, ""}, {"calcul", "Calculatrice", 0x8C71, ""},
   {"pendu", "Pendu", 0x9A1F, "On joue au pendu !"}, {"revision", "Révisions", 0x2DBF, "Je veux réviser une leçon"}, {"recettes", "Recettes", 0xFB20, "Donne-moi une idée de recette pour ce soir"},
   {"courses", "Courses", 0x3666, "Montre ma liste de courses"}, {"depenses", "Dépenses", 0x05F3, "Montre mes dépenses du mois"}, {"films", "Films", 0xD8A7, "Qu'est-ce que je regarde ce soir ?"},
   {"jeuxvideo", "Jeux vidéo", 0x6A5F, "Montre mes jeux vidéo"}, {"tele", "Télé", 0x4A69, "Qu'est-ce qu'il y a à la télé ce soir ?"}, {"colis", "Colis", 0xB3A6, "Où en sont mes colis ?"},
@@ -1179,7 +1179,8 @@ void ui::toucher(int x, int y, bool presse, uint32_t t) {
         if ((x - ax) * (x - ax) + (y - ay) * (y - ay) <= r * r || (xDeb - ax) * (xDeb - ax) + (yDeb - ay) * (yDeb - ay) <= r * r) {
           grille = false;
           if (ui::surSon) ui::surSon("ouvrir");
-          if (ui::surBouton) ui::surBouton(String(APPS[i].phrase[0] ? "appq:" : "appl:") + (APPS[i].phrase[0] ? APPS[i].phrase : APPS[i].id));
+          // appli du cerveau : « appq:Nom|phrase » (le nom sert à afficher tout de suite son écran d'attente)
+          if (ui::surBouton) ui::surBouton(APPS[i].phrase[0] ? String("appq:") + APPS[i].nom + "|" + APPS[i].phrase : String("appl:") + APPS[i].id);
           return;
         }
       }
@@ -1273,7 +1274,7 @@ static inline uint16_t mix565(uint16_t fond, uint16_t c, float a) {
   int b = ((fond & 31) * (256 - k) + (c & 31) * k) >> 8;
   return (r << 11) | (v << 5) | b;
 }
-struct Coupe { bool active = false; float ax, ay, nx, ny; };  // demi-plan retiré (paupière)
+struct Coupe { bool active = false; float ax = 0, ay = 0, nx = 0, ny = 0; };  // demi-plan retiré (paupière)
 static Coupe coupeEntre(float x1, float y1, float x2, float y2, float gardeX, float gardeY) {
   Coupe c;
   float dx = x2 - x1, dy = y2 - y1, l = sqrtf(dx * dx + dy * dy);

@@ -30,8 +30,8 @@ void (*surAlarmesChangees)() = nullptr;
 }
 
 enum TypeDemande : uint8_t { D_ECOUTER, D_QUESTION, D_DIRE };
-struct Demande { TypeDemande t; String texte; uint32_t gen; bool conv = false; };
-struct Son { int16_t *pcm; size_t n; String texte; uint32_t gen; };
+struct Demande { TypeDemande t = D_DIRE; String texte; uint32_t gen = 0; bool conv = false; };
+struct Son { int16_t *pcm = nullptr; size_t n = 0; String texte; uint32_t gen = 0; };
 
 static QueueHandle_t fileDemandes, fileSons;
 static std::atomic<uint32_t> generation{0};   // partagés entre les tâches : opérations atomiques
@@ -218,6 +218,7 @@ static Humeur humeurDe(const String &h) {
 }
 
 static void probleme(const String &message, uint32_t gen) {
+  if (ui::carteEst("attente")) ui::fermerCarte();
   if (gen != generation) return;
   etat = message;
   ui::activite(A_ERREUR);
@@ -335,6 +336,8 @@ static void reflechir(const String &texte, uint32_t gen) {
     if (c) { carteId = c->id; ui::montrerCarte(c); }
   } else if (!(r["suite"] | false) && ui::carteOuverte() && r["actions"].as<JsonArray>().size() == 0) {
     ui::fermerCarte();
+  } else if (ui::carteEst("attente")) {
+    ui::fermerCarte();   // écran d'attente d'une appli : la réponse n'a pas de fiche, on le ferme
   }
   r.clear();
   t.liberer();

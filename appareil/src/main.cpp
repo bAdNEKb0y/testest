@@ -120,7 +120,7 @@ static float hauteurNote(const float *x, int n, int taux) {
   }
   int best = -1;
   for (int t = tMin; t < tMax - 1 && t < 399; t++) if (d[t] < 0.15f) { while (t + 1 < tMax && d[t + 1] < d[t]) t++; best = t; break; }
-  if (best < 0) return 0;
+  if (best < 1 || best + 1 >= 400) return 0;   // pas de voisin pour affiner : on renonce
   float a = d[best - 1], b = d[best], c = d[best + 1], den = a - 2 * b + c;
   float tt = best + (fabsf(den) > 1e-6f ? 0.5f * (a - c) / den : 0);
   return taux / tt;
@@ -303,7 +303,7 @@ static void tachePhotos(void *) {
 
 // ------------------------------------------------------------------ rappels de l'agenda (« rappelle-moi demain à 8 h… »)
 struct Rappel { String id, texte; time_t quand; };
-struct Alarme { String id, nom; int h, m; uint8_t jours; };   // jours : bit 0 = dimanche … bit 6 = samedi ; 0 = une seule fois
+struct Alarme { String id, nom; int h = 0, m = 0; uint8_t jours = 0; };   // jours : bit 0 = dimanche … bit 6 = samedi ; 0 = une seule fois
 static std::vector<Alarme> alarmes;
 static volatile bool rafraichirAgenda = false;
 static void chargerAlarmes(const String &json) {
@@ -650,6 +650,52 @@ static void carteRadio(const String &nom) {
   ui::montrerCarte(c);
 }
 
+// ------------------------------------------------------------------ applis avec leur propre écran (sans attendre le cerveau)
+static void carteMinuteurChoix() {
+  Carte *c = new Carte();
+  c->type = "minuteur_choix"; c->locale = true;
+  std::vector<Bloc> p = {bloc(B_SOUS, "Minuteur"), bloc(B_TITRE, "Combien de temps ?")};
+  static const int MIN[] = {1, 3, 5, 10, 15, 20, 30, 45, 60};
+  for (int m : MIN) { Bloc b = bloc(B_BOUTON, String(m) + (m == 1 ? " minute" : " minutes")); b.id = "minu:" + String(m * 60); p.push_back(b); }
+  p.push_back(bloc(B_PETIT, "Ou dis « Komi, un minuteur de 7 minutes pour les pâtes »."));
+  c->pages.push_back(p);
+  ui::montrerCarte(c);
+}
+static void carteReveils() {
+  Carte *c = new Carte();
+  c->type = "reveils"; c->locale = true;
+  std::vector<Bloc> p = {bloc(B_SOUS, "Réveils")};
+  static const char *J[] = {"dim", "lun", "mar", "mer", "jeu", "ven", "sam"};
+  if (alarmes.empty()) p.push_back(bloc(B_TITRE, "Aucun réveil"));
+  for (auto &a : alarmes) {
+    char h[8]; snprintf(h, sizeof h, "%02d:%02d", a.h, a.m);
+    String jours;
+    if (!a.jours) jours = "une fois";
+    else if (a.jours == 0x7F) jours = "tous les jours";
+    else if (a.jours == 0x3E) jours = "en semaine";
+    else for (int j = 0; j < 7; j++) if (a.jours & (1 << j)) jours += String(jours.length() ? " " : "") + J[j];
+    p.push_back(bloc(B_LIGNE, a.nom.length() ? a.nom : String("Réveil"), h + String(" · ") + jours));
+  }
+  p.push_back(bloc(B_PETIT, "Pour en ajouter : « Komi, réveille-moi à 7 h en semaine »."));
+  c->pages.push_back(p);
+  ui::montrerCarte(c);
+}
+static void carteDes(int n) {   // n = 0 : juste l'écran ; 1 ou 2 : lance les dés
+  Carte *c = new Carte();
+  c->type = "des"; c->locale = true;
+  std::vector<Bloc> p = {bloc(B_SOUS, "Dés")};
+  if (n <= 0) p.push_back(bloc(B_TITRE, "Lance les dés !"));
+  else {
+    int a = 1 + esp_random() % 6, b = 1 + esp_random() % 6;
+    p.push_back(bloc(B_TITRE, n == 1 ? String(a) : String(a) + " + " + String(b) + " = " + String(a + b)));
+  }
+  Bloc un = bloc(B_BOUTON, "Lancer 1 dé"); un.id = "des:1";
+  Bloc deux = bloc(B_BOUTON, "Lancer 2 dés"); deux.id = "des:2";
+  p.push_back(un); p.push_back(deux);
+  c->pages.push_back(p);
+  ui::montrerCarte(c);
+}
+
 static void carteOutil(const char *type) {
   Carte *c = new Carte();
   c->type = type; c->locale = true;
@@ -712,6 +758,7 @@ static void carteTuto() {
 }
 // après une mise à jour : ce qui a changé (une seule fois)
 static const char *NOUVEAUTES[] = {
+  "Chaque appli a son écran",
   "« Plus fort », « baisse la luminosité »",
   "Prochain métro à ta station",
   "Vraie conversation, sans redire « Komi »",
@@ -753,6 +800,9 @@ static void carteLocale(const String &quoi) {
   else if (quoi == "chrono:go") { carteOutil("chrono"); ui::chronoLancer(); }
   else if (quoi == "metronome" || quoi == "accordeur" || quoi == "piece") { audio::radioStop(); carteJeu(quoi == "metronome" ? "metronome" : quoi == "accordeur" ? "accordeur" : "piece"); }
   else if (quoi == "roue") carteJeu("roue");
+  else if (quoi == "minuteur") carteMinuteurChoix();
+  else if (quoi == "reveils") carteReveils();
+  else if (quoi == "des") carteDes(0);
   else if (quoi == "radar") { audio::radioStop(); carteJeu("radar"); }
   else if (quoi == "snake") carteJeu("snake");
   else if (quoi == "pomodoro:stop") { ui::pomoMarche = false; if (ui::carteEst("pomodoro")) ui::fermerCarte(); }
@@ -1198,11 +1248,28 @@ void setup() {
       JsonDocument d; d["action"] = "spotify_commande"; d["c"] = id.substring(5); envoyer(d);
     }
     else if (id.startsWith("appl:")) carteLocale(id.substring(5));            // appli du boîtier
-    else if (id.startsWith("appq:")) {   // appli qui passe par le cerveau
+    else if (id.startsWith("appq:")) {   // appli qui passe par le cerveau : « appq:Nom|phrase »
       allumerEcran();
+      int bar = id.indexOf('|');
+      String nom = bar > 0 ? id.substring(5, bar) : String("");
+      String phrase = bar > 0 ? id.substring(bar + 1) : id.substring(5);
       if (WiFi.status() != WL_CONNECTED) { ui::humeur(H_PERDU, 2500); ui::sousTitre("Il me faut Internet pour ça. Les applis en couleur marchent sans.", 4500); ui::applis(true); }
-      else cerveau::question(id.substring(5));
-    }   // appli qui passe par le cerveau
+      else {
+        // son écran s'ouvre tout de suite ; le cerveau le remplit dès qu'il a la réponse
+        if (nom.length()) {
+          Carte *c = new Carte();
+          c->type = "attente"; c->locale = true;
+          c->pages.push_back({bloc(B_SOUS, "Appli"), bloc(B_TITRE, nom), bloc(B_PETIT, "Je prépare ça…"), bloc(B_PETIT, "Tu peux aussi me parler directement.")});
+          ui::montrerCarte(c);
+        }
+        cerveau::question(phrase, true);
+      }
+    }
+    else if (id.startsWith("minu:")) {   // minuteur choisi sur son écran
+      uint32_t s = id.substring(5).toInt();
+      if (s > 0) { ajouterMinuteur(s, "Minuteur"); sonUi("clic"); }
+    }
+    else if (id.startsWith("des:")) { sonUi("clic"); carteDes(id.substring(4).toInt()); }   // appli qui passe par le cerveau
     else if (id == "tuto_fini") { ui::fermerCarte(); ui::humeur(H_CONTENT, 3000); cerveau::dire("À toi de jouer ! Touche mes yeux quand tu veux."); }
     else if (id == "record_reflexes") { Preferences pr; pr.begin("jeux", false); pr.putInt("reflexes", ui::recordReflexes); pr.end(); }
     else if (id.startsWith("radar_inverse:")) { Preferences pr; pr.begin("jeux", false); pr.putBool("radarInv", id.endsWith("1")); pr.end(); }
