@@ -1,0 +1,288 @@
+Processing nexxus (platform: https://github.com/pioarduino/platform-espressif32/releases/download/55.03.39/platform-espressif32.zip; board: esp32-s3-devkitc-1; framework: arduino)
+--------------------------------------------------------------------------------
+Library Manager: Installing git+https://github.com/schreibfaul1/ESP32-audioI2S.git#3.4.7
+git version 2.56.1
+Cloning into '/home/runner/.platformio/.cache/tmp/pkg-installing-jduhwklm'...
+Note: switching to '59bf36b214580ad2d1157748cd0268c9376d6640'.
+
+You are in 'detached HEAD' state. You can look around, make experimental
+changes and commit them, and you can discard any commits you make in this
+state without impacting any branches by switching back to a branch.
+
+If you want to create a new branch to retain commits you create, you may
+do so (now or later) by using -c with the switch command. Example:
+
+  git switch -c <new-branch-name>
+
+Or undo this operation with:
+
+  git switch -
+
+Turn off this advice by setting config variable advice.detachedHead to false
+
+Library Manager: ESP32-audioI2S@3.4.7+sha.59bf36b has been installed!
+Library Manager: Installing lewisxhe/SensorLib @ 0.3.1
+Unpacking 0% 10% 20% 30% 40% 50% 60% 70% 80% 90% 100%
+Library Manager: SensorLib@0.3.1 has been installed!
+Library Manager: Installing lewisxhe/XPowersLib @ 0.2.6
+Unpacking 0% 10% 20% 30% 40% 50% 60% 70% 80% 90% 100%
+Library Manager: XPowersLib@0.2.6 has been installed!
+Library Manager: Installing bblanchon/ArduinoJson @ ^7.2.0
+Unpacking 0% 10% 20% 30% 40% 50% 60% 70% 80% 90% 100%
+Library Manager: ArduinoJson@7.4.3 has been installed!
+Library Manager: Installing bitbank2/JPEGDEC @ ^1.6.2
+Unpacking 0% 10% 20% 30% 40% 50% 60% 70% 80% 90% 100%
+Library Manager: JPEGDEC@1.8.5 has been installed!
+Library Manager: Resolving dependencies...
+Library Manager: Installing bb_spi_lcd
+Unpacking 0% 10% 20% 30% 40% 50% 60% 70% 80% 90% 100%
+Library Manager: bb_spi_lcd@2.9.10 has been installed!
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/esp32-s3-devkitc-1.html
+PLATFORM: Espressif 32 (55.3.39) > Espressif ESP32-S3-DevKitC-1-N8 (8 MB QD, No PSRAM)
+HARDWARE: ESP32S3 240MHz, 320KB RAM, 6.25MB Flash
+DEBUG: Current (esp-builtin) On-board (esp-builtin) External (cmsis-dap, esp-bridge, esp-prog, esp-prog-2, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES: 
+ - contrib-piohome @ 3.4.4 
+ - framework-arduinoespressif32 @ 3.3.9 
+ - framework-arduinoespressif32-libs @ 5.5.4+sha.735507283d 
+ - tool-esptoolpy @ 5.3.0 
+ - tool-xtensa-esp-elf-gdb @ 17.1.0+20260402 
+ - toolchain-xtensa-esp-elf @ 14.2.0+20260121
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 52 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- ESP32-audioI2S @ 3.4.7+sha.59bf36b
+|-- SensorLib @ 0.3.1
+|-- XPowersLib @ 0.2.6
+|-- ArduinoJson @ 7.4.3
+|-- JPEGDEC @ 1.8.5
+|-- WiFi @ 3.3.9
+|-- GFX_nexxus @ 1.6.4
+|-- Preferences @ 3.3.9
+|-- Wire @ 3.3.9
+|-- DNSServer @ 3.3.9
+|-- ESPmDNS @ 3.3.9
+|-- Update @ 3.3.9
+|-- WebServer @ 3.3.9
+|-- ESP_I2S @ 3.3.9
+|-- ES8311 @ 1.0.0
+|-- QR_nexxus
+Building in release mode
+Compiling .pio/build/nexxus/lib7aa/FS/FS.cpp.o
+Compiling .pio/build/nexxus/lib7aa/FS/vfs_api.cpp.o
+Compiling .pio/build/nexxus/lib7a5/FFat/FFat.cpp.o
+Compiling .pio/build/nexxus/lib487/Network/NetworkClient.cpp.o
+Compiling .pio/build/nexxus/lib487/Network/NetworkEvents.cpp.o
+Compiling .pio/build/nexxus/lib487/Network/NetworkInterface.cpp.o
+Compiling .pio/build/nexxus/lib487/Network/NetworkManager.cpp.o
+Compiling .pio/build/nexxus/lib487/Network/NetworkServer.cpp.o
+Compiling .pio/build/nexxus/lib487/Network/NetworkUdp.cpp.o
+Compiling .pio/build/nexxus/libf0e/NetworkClientSecure/NetworkClientSecure.cpp.o
+Compiling .pio/build/nexxus/libf0e/NetworkClientSecure/ssl_client.cpp.o
+Compiling .pio/build/nexxus/lib30b/SPI/SPI.cpp.o
+Compiling .pio/build/nexxus/lib770/SD/SD.cpp.o
+Compiling .pio/build/nexxus/lib770/SD/sd_diskio.cpp.o
+Compiling .pio/build/nexxus/lib770/SD/sd_diskio_crc.c.o
+Compiling .pio/build/nexxus/libc3a/SD_MMC/SD_MMC.cpp.o
+Compiling .pio/build/nexxus/lib989/WiFi/AP.cpp.o
+Compiling .pio/build/nexxus/lib989/WiFi/STA.cpp.o
+Compiling .pio/build/nexxus/lib989/WiFi/WiFi.cpp.o
+Compiling .pio/build/nexxus/lib989/WiFi/WiFiAP.cpp.o
+Compiling .pio/build/nexxus/lib989/WiFi/WiFiGeneric.cpp.o
+Compiling .pio/build/nexxus/lib989/WiFi/WiFiMulti.cpp.o
+Compiling .pio/build/nexxus/lib989/WiFi/WiFiSTA.cpp.o
+Compiling .pio/build/nexxus/lib989/WiFi/WiFiScan.cpp.o
+Compiling .pio/build/nexxus/lib93c/ESP32-audioI2S/Audio.cpp.o
+Compiling .pio/build/nexxus/lib93c/ESP32-audioI2S/aac_decoder/aac_decoder.cpp.o
+Compiling .pio/build/nexxus/lib93c/ESP32-audioI2S/aac_decoder/libfaad/neaacdec.cpp.o
+Compiling .pio/build/nexxus/lib93c/ESP32-audioI2S/flac_decoder/flac_decoder.cpp.o
+Compiling .pio/build/nexxus/lib93c/ESP32-audioI2S/mp3_decoder/mp3_decoder.cpp.o
+Compiling .pio/build/nexxus/lib93c/ESP32-audioI2S/opus_decoder/celt.cpp.o
+Compiling .pio/build/nexxus/lib93c/ESP32-audioI2S/opus_decoder/opus_decoder.cpp.o
+Compiling .pio/build/nexxus/lib93c/ESP32-audioI2S/opus_decoder/range_decoder.cpp.o
+Compiling .pio/build/nexxus/lib93c/ESP32-audioI2S/opus_decoder/silk.cpp.o
+Compiling .pio/build/nexxus/lib93c/ESP32-audioI2S/vorbis_decoder/vorbis_decoder.cpp.o
+Compiling .pio/build/nexxus/lib93c/ESP32-audioI2S/wav_decoder/wav_decoder.cpp.o
+Compiling .pio/build/nexxus/liba33/Wire/Wire.cpp.o
+Compiling .pio/build/nexxus/lib729/SensorLib/SensorBHI260AP.cpp.o
+Compiling .pio/build/nexxus/lib729/SensorLib/SensorBHI260AP_Klio.cpp.o
+Compiling .pio/build/nexxus/lib729/SensorLib/SensorBMA423.cpp.o
+Compiling .pio/build/nexxus/lib729/SensorLib/SensorRtcHelper.cpp.o
+Compiling .pio/build/nexxus/lib729/SensorLib/SensorWireHelper.cpp.o
+Compiling .pio/build/nexxus/lib729/SensorLib/TouchDrvCSTXXX.cpp.o
+Compiling .pio/build/nexxus/lib729/SensorLib/TouchDrvGT9895.cpp.o
+Compiling .pio/build/nexxus/lib729/SensorLib/TouchDrvInterface.cpp.o
+Compiling .pio/build/nexxus/lib729/SensorLib/bosch/BMM150/bmm150.c.o
+Compiling .pio/build/nexxus/lib729/SensorLib/bosch/BoschParseStatic.cpp.o
+Compiling .pio/build/nexxus/lib729/SensorLib/bosch/bhi3.c.o
+Compiling .pio/build/nexxus/lib729/SensorLib/bosch/bhi3_multi_tap.c.o
+Compiling .pio/build/nexxus/lib729/SensorLib/bosch/bhy2.c.o
+Compiling .pio/build/nexxus/lib729/SensorLib/bosch/bhy2_bsec.c.o
+Compiling .pio/build/nexxus/lib729/SensorLib/bosch/bhy2_head_tracker.c.o
+Compiling .pio/build/nexxus/lib729/SensorLib/bosch/bhy2_hif.c.o
+Compiling .pio/build/nexxus/lib729/SensorLib/bosch/bhy2_klio.c.o
+Compiling .pio/build/nexxus/lib729/SensorLib/bosch/bhy2_parse.c.o
+Compiling .pio/build/nexxus/lib729/SensorLib/bosch/bhy2_swim.c.o
+Compiling .pio/build/nexxus/lib729/SensorLib/bosch/common/common.cpp.o
+Compiling .pio/build/nexxus/lib729/SensorLib/platform/SensorCommDebug.cpp.o
+Compiling .pio/build/nexxus/lib729/SensorLib/platform/SensorCommStatic.cpp.o
+Compiling .pio/build/nexxus/lib729/SensorLib/touch/TouchDrvCST226.cpp.o
+Compiling .pio/build/nexxus/lib729/SensorLib/touch/TouchDrvCST816.cpp.o
+Compiling .pio/build/nexxus/lib729/SensorLib/touch/TouchDrvCST92xx.cpp.o
+Compiling .pio/build/nexxus/lib122/XPowersLib/XPowersLibInterface.cpp.o
+Compiling .pio/build/nexxus/libe22/JPEGDEC/JPEGDEC.cpp.o
+Compiling .pio/build/nexxus/libe22/JPEGDEC/s3_simd_420.S.o
+Compiling .pio/build/nexxus/libe22/JPEGDEC/s3_simd_444.S.o
+Compiling .pio/build/nexxus/libe22/JPEGDEC/s3_simd_dequant.S.o
+Compiling .pio/build/nexxus/libb45/GFX_nexxus/Arduino_DataBus.cpp.o
+Compiling .pio/build/nexxus/libb45/GFX_nexxus/Arduino_G.cpp.o
+Compiling .pio/build/nexxus/libb45/GFX_nexxus/Arduino_GFX.cpp.o
+Compiling .pio/build/nexxus/libb45/GFX_nexxus/Arduino_OLED.cpp.o
+Compiling .pio/build/nexxus/libb45/GFX_nexxus/Arduino_TFT.cpp.o
+Compiling .pio/build/nexxus/libb45/GFX_nexxus/canvas/Arduino_Canvas.cpp.o
+Compiling .pio/build/nexxus/libb45/GFX_nexxus/databus/Arduino_ESP32QSPI.cpp.o
+Compiling .pio/build/nexxus/libb45/GFX_nexxus/display/Arduino_CO5300.cpp.o
+Compiling .pio/build/nexxus/libe70/Preferences/Preferences.cpp.o
+Compiling .pio/build/nexxus/lib59e/AsyncUDP/AsyncUDP.cpp.o
+Compiling .pio/build/nexxus/lib147/DNSServer/DNSServer.cpp.o
+Compiling .pio/build/nexxus/lib4b6/ESPmDNS/ESPmDNS.cpp.o
+Compiling .pio/build/nexxus/lib92c/Hash/PBKDF2_HMACBuilder.cpp.o
+Compiling .pio/build/nexxus/lib92c/Hash/SHA1Builder.cpp.o
+Compiling .pio/build/nexxus/lib92c/Hash/SHA2Builder.cpp.o
+Compiling .pio/build/nexxus/lib92c/Hash/SHA3Builder.cpp.o
+Compiling .pio/build/nexxus/lib4b6/Update/HttpsOTAUpdate.cpp.o
+Compiling .pio/build/nexxus/lib4b6/Update/Updater.cpp.o
+Compiling .pio/build/nexxus/lib4b6/Update/Updater_Signing.cpp.o
+Compiling .pio/build/nexxus/lib1ce/WebServer/Parsing.cpp.o
+Compiling .pio/build/nexxus/lib1ce/WebServer/WebServer.cpp.o
+Compiling .pio/build/nexxus/lib1ce/WebServer/detail/mimetable.cpp.o
+Compiling .pio/build/nexxus/lib1ce/WebServer/middleware/AuthenticationMiddleware.cpp.o
+Compiling .pio/build/nexxus/lib1ce/WebServer/middleware/CorsMiddleware.cpp.o
+Compiling .pio/build/nexxus/lib1ce/WebServer/middleware/LoggingMiddleware.cpp.o
+Compiling .pio/build/nexxus/lib1ce/WebServer/middleware/MiddlewareChain.cpp.o
+Compiling .pio/build/nexxus/lib4b3/ESP_I2S/ESP_I2S.cpp.o
+Compiling .pio/build/nexxus/lib411/ES8311/es8311.c.o
+Compiling .pio/build/nexxus/libd81/QR_nexxus/qr_nexxus.c.o
+Compiling .pio/build/nexxus/src/ble.cpp.o
+Compiling .pio/build/nexxus/src/cerveau.cpp.o
+Compiling .pio/build/nexxus/src/http.cpp.o
+Compiling .pio/build/nexxus/src/main.cpp.o
+Compiling .pio/build/nexxus/src/reglages.cpp.o
+Compiling .pio/build/nexxus/src/reseau.cpp.o
+Compiling .pio/build/nexxus/src/son.cpp.o
+Compiling .pio/build/nexxus/src/ui.cpp.o
+Building .pio/build/nexxus/bootloader.bin
+esptool v5.3.0
+Creating ESP32-S3 image...
+Merged 2 ELF sections.
+Successfully created ESP32-S3 image.
+Generating partitions .pio/build/nexxus/partitions.bin
+Compiling .pio/build/nexxus/FrameworkArduino/ColorFormat.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/Esp.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/FirmwareMSC.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/FunctionalInterrupt.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/HEXBuilder.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/HWCDC.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/HardwareSerial.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/HashBuilder.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/IPAddress.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/MD5Builder.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/MacAddress.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/Print.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/Stream.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/StreamString.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/StringUtils.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/Tone.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/USB.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/USBCDC.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/USBMSC.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/WMath.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/WString.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/base64.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/cbuf.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/chip-debug-report.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-adc.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-bt.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-cpu.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-dac.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-gpio.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-hosted.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-i2c-ng.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-i2c-slave.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-i2c.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-ldo.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-ledc.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-log-wrapper.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-matrix.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-misc.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-periman.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-psram.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-rgb-led.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-rmt.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-sigmadelta.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-spi.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-time.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-timer.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-tinyusb.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-touch-ng.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-touch.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/esp32-hal-uart.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/firmware_msc_fat.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/freertos_stats.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/idf_openthread_mpool_wrapper.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/libb64/cdecode.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/libb64/cencode.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/main.cpp.o
+Compiling .pio/build/nexxus/FrameworkArduino/stdlib_noniso.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/wiring_pulse.c.o
+Compiling .pio/build/nexxus/FrameworkArduino/wiring_shift.c.o
+Archiving .pio/build/nexxus/libFrameworkArduino.a
+Indexing .pio/build/nexxus/libFrameworkArduino.a
+Linking .pio/build/nexxus/firmware.elf
+                            Memory Type Usage Summary                             
+┏━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━┓
+┃ Memory Type/Section ┃ Used [bytes] ┃ Used [%] ┃ Remain [bytes] ┃ Total [bytes] ┃
+┡━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━┩
+│ Flash Code          │      1923452 │          │                │               │
+│    .text            │      1923452 │          │                │               │
+│ Flash Data          │       766036 │          │                │               │
+│    .rodata          │       765780 │          │                │               │
+│    .appdesc         │          256 │          │                │               │
+│ DIRAM               │       142991 │    41.84 │         198769 │        341760 │
+│    .text            │        66267 │    19.39 │                │               │
+│    .bss             │        52024 │    15.22 │                │               │
+│    .data            │        24700 │     7.23 │                │               │
+│ IRAM                │        16384 │    100.0 │              0 │         16384 │
+│    .text            │        15356 │    93.73 │                │               │
+│    .vectors         │         1028 │     6.27 │                │               │
+│ RTC FAST            │           40 │     0.49 │           8152 │          8192 │
+│    .rtc_reserved    │           40 │     0.49 │                │               │
+│ RTC SLOW            │           36 │     0.47 │           7644 │          7680 │
+│    .force_slow      │           32 │     0.42 │                │               │
+│    .rtc_noinit      │            4 │     0.05 │                │               │
+└─────────────────────┴──────────────┴──────────┴────────────────┴───────────────┘
+Total image size: 2796871 bytes (.bin may be padded larger)
+Note: The reported total sizes may be smaller than those in the technical reference manual due to reserved memory and application configuration. The total flash size available for the application is not included by default, as it cannot be reliably determined due to the presence of other data like the bootloader, partition table, and application partition size. The total external RAM size is not included either, because the amount of RAM connected to the chip is detected at boot and is not known during the build.
+Retrieving maximum program size .pio/build/nexxus/firmware.elf
+Checking size .pio/build/nexxus/firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [==        ]  23.4% (used 76724 bytes from 327680 bytes)
+Flash: [====      ]  42.7% (used 2796583 bytes from 6553600 bytes)
+Building .pio/build/nexxus/firmware.bin with action:
+  $ERASETOOL --chip esp32s3 elf2image --flash-mode ${__get_board_flash_mode(__env__)} --flash-freq ${__get_board_f_image(__env__)} --flash-size 16MB --elf-sha256-offset 0xb0 -o "$TARGET" "$SOURCES"
+Building .pio/build/nexxus/firmware.bin
+esptool v5.3.0
+Creating ESP32-S3 image...
+Merged 2 ELF sections.
+Successfully created ESP32-S3 image.
+Creating binary "firmware.factory.bin" with:
+    Offset   | File
+ -  0x0000   | bootloader.bin
+ -  0x8000   | partitions.bin
+ -  0xe000   | boot_app0.bin
+ -  0x10000  | firmware.bin
+Successfully created combined binary image.
+========================= [SUCCESS] Took 77.41 seconds =========================
