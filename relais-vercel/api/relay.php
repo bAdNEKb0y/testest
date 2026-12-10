@@ -296,7 +296,8 @@ function voix_sans_azure($texte, $genre, $debit) {
 function ecoute_sans_azure($wav) {
     $code = 0;
     if (cle_ok($GLOBALS['GROQ_KEY'])) {
-        [$code, $t] = groq_ecouter($wav);
+        // indice d'orthographe pour Whisper : son nom et les stations les plus demandées (sinon « hôtel de bille »…)
+        [$code, $t] = groq_ecouter($wav, 'Komi. Métro, RER, Hôtel de Ville, Châtelet, Bastille, Saint-Lazare, Gare de Lyon, Montparnasse.');
         if ($code === 200) return [200, $t];
         error_log($GLOBALS['ERREUR_ECOUTE'] = "compagnon: écoute Groq $code");
     }
@@ -369,7 +370,7 @@ if (($_GET['a'] ?? '') === 'sante' && !$APPAREIL) {
           'cle_anthropic' => cle_ok($ANTHROPIC_KEY), 'cle_azure' => cle_ok($AZURE_KEY), 'cle_groq' => cle_ok($GROQ_KEY),
           'sur_vercel' => sur_vercel(), 'voix_vercel' => voix_locale_dispo(), 'cle_groq_cerveau' => groq_cle() !== '', 'cle_prim' => cle_ok($PRIM_KEY)];
     if ($r['passerelle'] || $r['voix_vercel'] || $r['cle_groq_cerveau']) {
-        $essais = json_decode((string)cache_get('sante_essais5', 600), true);
+        $essais = json_decode((string)cache_get('sante_essais6', 600), true);
         if (!$essais) {
             $test = function ($secours) {
                 [$url, $h, $corps] = cerveau_requete(['max_tokens' => 20, 'messages' => [['role' => 'user', 'content' => 'Réponds juste : ok']]], $secours);
@@ -378,14 +379,14 @@ if (($_GET['a'] ?? '') === 'sante' && !$APPAREIL) {
             };
             $essais = ['cerveau' => cle_ok($ANTHROPIC_KEY) ? 'clé personnelle' : $test(false), 'cerveau_gratuit' => $test(true),
                        'voix_et_ecoute' => cle_ok($AZURE_KEY) ? 'clé Azure' : essai_voix_ecoute(), 'quand' => date('H:i'),
-                       'transports' => cle_ok($PRIM_KEY) ? (function () { $t0 = microtime(true); $r = departs_arret('Châtelet'); return ['ok' => !empty($r['departs']), 'erreur' => $r['erreur'] ?? '', 'nb' => count($r['departs'] ?? []), 'ms' => (int)((microtime(true) - $t0) * 1000)]; })() : 'clé PRIM_KEY absente'];
+                       'transports' => cle_ok($PRIM_KEY) ? (function () { $t0 = microtime(true); $r = departs_arret('Châtelet'); $h = arret('hôtel de bille'); return ['ok' => !empty($r['departs']), 'erreur' => $r['erreur'] ?? '', 'nb' => count($r['departs'] ?? []), 'ms' => (int)((microtime(true) - $t0) * 1000), 'essai_hotel_de_ville' => $h['nom'] ?? 'introuvable']; })() : 'clé PRIM_KEY absente'];
             if (groq_cle() !== '') {
                 $t0 = microtime(true);
                 $g = groq_cerveau('Tu es un test de connexion.', [['role' => 'user', 'content' => 'Réponds juste : ok']]);
                 $essais['cerveau_groq'] = ['modele' => $MODELE_GROQ, 'ok' => (bool)$g, 'ms' => (int)round((microtime(true) - $t0) * 1000),
                                            'reponse' => $g ? mb_substr(groq_texte($g->content), 0, 60) : '', 'utilise_en_premier' => groq_prefere()];
             }
-            cache_set('sante_essais5', json_encode($essais, JSON_UNESCAPED_UNICODE));
+            cache_set('sante_essais6', json_encode($essais, JSON_UNESCAPED_UNICODE));
         }
         $r['essais'] = $essais;
     }
@@ -586,15 +587,42 @@ function navdate($s) {
     $d = DateTime::createFromFormat('Ymd\THis', $s, new DateTimeZone('Europe/Paris'));
     return $d ? $d->format(DATE_ATOM) : null;
 }
+// Nom de station → arrêt Navitia. Plusieurs villes ont un « Hôtel de Ville », une « Gare »… : on demande 10 résultats
+// et on préfère celui dont le nom colle le mieux, à Paris d'abord. Si rien n'est trouvé (mot mal entendu :
+// « hôtel de bille »), on retente avec les confusions de son les plus courantes (b/v, p/b, d/t).
+function nom_simple($t) {   // fonction pure
+    $t = mb_strtolower(trim((string)$t));
+    $t = strtr($t, ['é'=>'e','è'=>'e','ê'=>'e','ë'=>'e','à'=>'a','â'=>'a','î'=>'i','ï'=>'i','ô'=>'o','ö'=>'o','ù'=>'u','û'=>'u','ü'=>'u','ç'=>'c','œ'=>'oe','-'=>' ','’'=>' ',"'"=>' ']);
+    $t = preg_replace('/^(la |le |les |l )?(station |gare de |gare du |gare |metro |arret )/u', '', $t);
+    return trim(preg_replace('/\s+/', ' ', $t));
+}
+function score_arret($demande, $nom, $ville) {   // fonction pure : plus c'est haut, mieux c'est
+    $d = nom_simple($demande); $n = nom_simple(preg_replace('/\s*\(.*\)\s*$/', '', $nom));
+    $s = 0;
+    if ($n === $d) $s += 100; elseif (str_starts_with($n, $d) || str_starts_with($d, $n)) $s += 60; elseif (str_contains($n, $d)) $s += 40;
+    similar_text($d, $n, $pc); $s += $pc / 4;
+    if (preg_match('/paris/i', (string)$ville . ' ' . $nom)) $s += 30;
+    return $s;
+}
 function arret($nom) {
-    if ($c = cache_get('place_' . mb_strtolower($nom), 86400 * 7)) return json_decode($c, true);
-    $j = nav('places', ['q' => $nom, 'type' => ['stop_area'], 'count' => 3]);
-    foreach ($j['places'] ?? [] as $p) {
-        if (($p['embedded_type'] ?? '') === 'stop_area') {
-            $r = ['id' => $p['id'], 'nom' => $p['stop_area']['name'] ?? $p['name']];
-            cache_set('place_' . mb_strtolower($nom), json_encode($r));
-            return $r;
+    $nom = trim((string)$nom);
+    if ($nom === '') return null;
+    $cle = 'place2_' . nom_simple($nom);
+    if ($c = cache_get($cle, 86400 * 7)) return json_decode($c, true);
+    $essais = [$nom];
+    foreach ([['b', 'v'], ['v', 'b'], ['p', 'b'], ['b', 'p'], ['t', 'd'], ['d', 't']] as [$x, $y])
+        if (preg_match("/\b$x/iu", $nom)) $essais[] = preg_replace("/\b$x/iu", $y, $nom);
+    foreach (array_unique($essais) as $q) {
+        $j = nav('places', ['q' => $q, 'type' => ['stop_area'], 'count' => 10]);
+        $meilleur = null; $ms = -1;
+        foreach ($j['places'] ?? [] as $p) {
+            if (($p['embedded_type'] ?? '') !== 'stop_area') continue;
+            $sa = $p['stop_area'] ?? [];
+            $villes = implode(' ', array_map(fn($a) => $a['name'] ?? '', $sa['administrative_regions'] ?? []));
+            $sc = score_arret($q, $p['name'] ?? '', $villes);
+            if ($sc > $ms) { $ms = $sc; $meilleur = ['id' => $p['id'], 'nom' => $sa['name'] ?? $p['name']]; }
         }
+        if ($meilleur) { cache_set($cle, json_encode($meilleur, JSON_UNESCAPED_UNICODE)); return $meilleur; }
     }
     return null;
 }
